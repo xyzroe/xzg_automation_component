@@ -1,0 +1,19 @@
+name: "xzg_automation_component"
+version: "0.1.0"
+maintainers: ["xyzroe <i@xyzroe.cc>"]
+description: "Trigger -> condition -> action rule engine for ESP-IDF: JSON rules, Zigbee / BLE / IR / MQTT / time / sunrise blocks behind a platform vtable, rate limits and loop guards, host-testable pure C"
+url: "https://github.com/xyzroe/xzg_automation_component"
+repository: "https://github.com/xyzroe/xzg_automation_component.git"
+documentation: "https://github.com/xyzroe/xzg_automation_component/blob/main/README.md"
+issues: "https://github.com/xyzroe/xzg_automation_component/issues"
+license: "GPL-3.0-only"
+tags: ["automation", "rules", "mqtt", "zigbee", "ble"]
+targets: ["esp32", "esp32s3"]
+dependencies:
+  idf: ">=6.1.0"
+  espressif/cjson: "^1.7.19"
+files:
+  exclude:
+    - "host_test/**/*"
+    - ".github/**/*"
+    - "examples/**/build/**/*"
