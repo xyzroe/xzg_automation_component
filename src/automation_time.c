@@ -2,7 +2,8 @@
 // Spec encoding (parser): 0..1439 = HH:MM, 2000..3440 = sunrise + (v - 2720), 4000..5440 = sunset + (v - 4720), -1 none.
 #include "automation_priv.h"
 
-static int s_yday = -1, s_rise, s_set;
+static int s_yday = -1, s_rise, s_set, s_tz;
+static float s_lat, s_lon;   // the day's sun times are computed again when the place or the time zone changes
 static bool s_ok;
 
 static long days_civil(int y, int m, int d)   // days since 1970-01-01
@@ -19,12 +20,16 @@ int au_tod(int32_t spec, const struct tm *lt, uint32_t epoch)
 {
     if (spec < 0) return -1;
     if (spec < 1440) return spec;
-    if (s_yday != lt->tm_yday + lt->tm_year * 400) {
-        long loc = days_civil(lt->tm_year + 1900, lt->tm_mon + 1, lt->tm_mday) * 86400L + lt->tm_hour * 3600L +
-                   lt->tm_min * 60L + lt->tm_sec;
-        int tz = (int)((loc - (long)epoch) / 60);
+    long loc = days_civil(lt->tm_year + 1900, lt->tm_mon + 1, lt->tm_mday) * 86400L + lt->tm_hour * 3600L +
+               lt->tm_min * 60L + lt->tm_sec;
+    int tz = (int)((loc - (long)epoch) / 60);
+    float lat = au_port ? au_port->lat : 0, lon = au_port ? au_port->lon : 0;
+    if (s_yday != lt->tm_yday + lt->tm_year * 400 || tz != s_tz || lat != s_lat || lon != s_lon) {
         s_yday = lt->tm_yday + lt->tm_year * 400;
-        s_ok = au_port && au_sun(lt->tm_yday, au_port->lat, au_port->lon, tz, &s_rise, &s_set);
+        s_tz = tz;
+        s_lat = lat;
+        s_lon = lon;
+        s_ok = au_port && au_sun(lt->tm_yday, lat, lon, tz, &s_rise, &s_set);
     }
     if (!s_ok) return -1;
     int m = spec < 4000 ? s_rise + spec - 2720 : s_set + spec - 4720;

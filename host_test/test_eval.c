@@ -330,6 +330,22 @@ TEST(t_mode_queued)
     CHECK(alt);
 }
 
+TEST(t_mode_queued_events)
+{
+    // every pending run keeps its own trigger event ({{val}}), the 4th event is dropped
+    LOAD(R("{\"id\":1,\"mode\":\"queued\",\"when\":[{\"t\":\"mqtt\",\"topic\":\"q\"}],\"do\":[{\"a\":\"log\",\"text\":\"s{{val}}\"},{\"a\":\"wait\",\"s\":2}]}"));
+    clear_rec();
+    for (int i = 1; i <= 4; i++) {
+        au_event_t e; mkev(&e, AU_SRC_MQTT, AU_K_MQTT_MSG); e.ep = 0; strcpy(e.key, "q"); snprintf(e.val, sizeof e.val, "%d", i);
+        au_engine_event(&e); advance(200);
+    }
+    advance(10000);
+    char seq[16] = ""; int n = 0;
+    for (int i = 0; i < g_nrec; i++) if (!strcmp(g_rec[i].what, "log") && g_rec[i].a[0] == 's' && n < 8) { seq[n++] = g_rec[i].a[1]; }
+    seq[n] = 0;
+    CHECK_STR(seq, "123");
+}
+
 TEST(t_swap_cancels_wait)
 {
     LOAD(WAITRULE("restart"));
@@ -429,6 +445,7 @@ int main(void)
     RUN(t_mode_single);
     RUN(t_mode_restart);
     RUN(t_mode_queued);
+    RUN(t_mode_queued_events);
     RUN(t_swap_cancels_wait);
     RUN(t_for);
     RUN(t_every);

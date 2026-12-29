@@ -119,6 +119,11 @@ TEST(t_sun_reference)
     CHECK_EQ_INT(cond_at(2026, 12, 21, 16, 0), 1);
     CHECK_EQ_INT(cond_at(2026, 12, 21, 15, 0), 0);
     CHECK_EQ_INT(cond_at(2026, 12, 21, 23, 45), 0);
+    // new coordinates on the same day are used at once (sunset 2 h earlier 30 degrees east)
+    g_port.lon = SUN[1].lon + 30.0f;
+    CHECK_EQ_INT(cond_at(2026, 12, 21, 15, 0), 1);
+    g_port.lon = SUN[1].lon;
+    CHECK_EQ_INT(cond_at(2026, 12, 21, 15, 0), 0);
     set_tz("UTC0");
 }
 

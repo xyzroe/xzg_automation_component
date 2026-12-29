@@ -515,7 +515,8 @@ static int prule(pc_t *c, const cJSON *o, au_rule_t *r, int i)
         return 0;
     for (int j = 0; j < i; j++)
         if (r[j - i].id == r->id) return fail(c, AU_E_DUP_ID, "id", "duplicate id");
-    r->pslot = r->mode == M_QUEUED ? (uint8_t)c->npend++ : 0xFF;
+    r->pslot = r->mode == M_QUEUED ? (uint8_t)c->npend : 0xFF;   // two event slots: the pending runs keep their own events
+    if (r->mode == M_QUEUED) c->npend += 2;
     const au_limits_t *l = c->l;
     return plist(c, o, "when", 1, l->trig, 0, &r->t0, &r->nt) && plist(c, o, "if", 0, l->cond, 1, &r->c0, &r->nc) &&
            plist(c, o, "do", 1, l->act, 2, &r->a0, &r->na) && plist(c, o, "else", 0, l->els, 2, &r->e0, &r->ne);

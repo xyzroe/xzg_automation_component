@@ -27,7 +27,7 @@ The file `/persist/automation/rules.json` is an object with `{"v":1,"rules":[...
 - `if`: 0-4 conditions, combined with AND. Use the `any` block for OR.
 - `do`: 1-8 actions. Optional `else`: 0-4 actions, run when the `if` conditions fail.
 - **Comparators**, on any value trigger or condition (one per block): `eq`, `ne`, `lt`, `gt`, `le`, `ge`, `chg` (any change, the default), `cross` (`{"cross":25}` fires when the value passes the threshold in either direction; `"up"`/`"down"` with `dir`). Numbers are compared as float; strings and bools by exact JSON literal.
-- **Template in strings** (MQTT payload, `set` values): `{{val}}`, `{{old}}`, `{{dev}}`, `{{key}}`, `{{var.NAME}}`. That is all; there are no expressions.
+- **Template in strings** (MQTT payload, `set` values): `{{val}}`, `{{old}}`, `{{dev}}`, `{{key}}`, `{{var.NAME}}`. That is all; there are no expressions. `{{old}}` is the previous value of Zigbee and BLE values; MQTT messages have none (empty).
 - **Devices** are referenced by IEEE / MAC / group id, not by friendly name. Renames do not break rules; the UI shows names.
 
 ### Limits (enforced by the parser; error `{"err":"limit","path":"rules[3].do"}`)
@@ -130,7 +130,7 @@ Error codes: `json`, `version`, `limit`, `field`, `type`, `dup_id`, `unknown_blo
 ## Contract clarifications (step 0, binding)
 
 ### C1. Field details
-- `id` 1-255; `name` 0-24 chars (UTF-8 bytes counted); `on` default true; `mode` default `restart`; `queued` keeps at most 2 pending runs.
+- `id` 1-255; `name` 0-24 chars (UTF-8 bytes counted); `on` default true; `mode` default `restart`; `queued` keeps at most 2 pending runs, each with its own trigger event; a third pending event is dropped.
 - **Devices.** Zigbee `dev`: `"0x"` + 16 hex digits (IEEE), or `"group_N"` (N = 1-65535 decimal; actions only, resolved with `port->zb_group`). BLE `mac`: `"aa:bb:cc:dd:ee:ff"` (case-insensitive). Anything else: `field`.
 - `ep` (zb action) 0-255, default 0 (= the device default).
 - **Comparators.** At most one of `eq ne lt gt le ge chg cross` per block; none = `chg` on triggers, and for conditions "value exists". `lt/gt/le/ge/cross` need a number, otherwise `type`. `cross` takes a number; optional `"dir":"up"|"down"` (default both). `chg:true` only.
@@ -186,12 +186,12 @@ Always available (no bit): `time`, `every`, `boot`, `net`, `heap`, `rule` trigge
 | radio tap | RADIO / RADIO_INFO or RADIO_FW | ep = uart 1-2 |
 | mqtt rx | MQTT / MQTT_MSG | ep = filter index of `au_mqtt_filters()`, key = topic tail, val = payload head or extracted field |
 | system | SYS / BOOT, NET_UP, NET_DOWN, MQTT_UP, MQTT_DOWN, HEAP | HEAP: val = free bytes decimal |
-`key_h = au_hash(key)`. `flags |= AU_F_ORIGIN_AUTO` when the glue's loop-guard cache matches; such events never trigger the rule that caused them (the engine records the last rule that did a `zb` set per (dev,key) itself; the flag just says "ours").
+`key_h = au_hash(key)`. `flags |= AU_F_ORIGIN_AUTO` when the glue's loop-guard cache matches; such events never trigger the rule that caused them (the engine records the last rule that did a `zb` set per device, last 8 devices; the flag just says "ours"). Other rules do see such an event: "turn the lamp off 2 min after a rule turned it on" works.
 Subscription mask: bit `1u << kind`. The glue copies mask, device list and mqtt filters at swap time; producers never touch an `au_set_t`.
 
 ### C4. Who does what (engine vs glue)
-- Engine: parse, matching, conditions, templates, run state, `wait`/`every`/`time`/`for` deadlines (from `au_engine_tick`), per-rule rate limit (10 runs / 10 s -> off 60 s, logged, not persisted), global cap 20 actions/s, rule chaining depth, variables, availability cache, `heap` hysteresis, status JSON.
-- Glue: queue/task, pause (flash mode, OTA), 60 s start delay, loop-guard echo cache (last 8 (dev,key) set by rules, 2 s) and own-publish topic hash (1 s), radio reset limit (1/10 min/uart), restart limit (1/h, not < 10 min uptime), safe mode, rules file, `automationCfg`.
+- Engine: parse, matching, conditions, templates, run state, `wait`/`every`/`time`/`for` deadlines (from `au_engine_tick`), per-rule rate limit (10 runs / 10 s -> off 60 s, logged, not persisted), global cap 20 actions/s (actions over the cap are skipped; logged once per run, result `err:limit`), rule chaining depth, variables, availability cache, `heap` hysteresis, status JSON.
+- Glue: queue/task, pause (flash mode, OTA), 60 s start delay, loop-guard echo cache (last 8 (dev,key) set by rules, 2 s) and own-publish topic hash (3 s), radio reset limit (1/10 min/uart), restart limit (1/h, not < 10 min uptime), safe mode, rules file, `automationCfg`.
 - `last` in status is unix time from `port->wall` (0 when never ran or the clock was unset).
 
 ### C5. REST additions (binding for A3/A4/A5)

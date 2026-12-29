@@ -45,6 +45,7 @@ TEST(t_global_cap)
     CHECK(count("zb_set") <= 20);
     CHECK(count("zb_set") >= 16);
     CHECK(au_engine_drops() - d0 >= 4);
+    CHECK(has_log(0, "action cap"));                // the skip is logged once per run
     advance(2000); clear_rec();
     ev_sys(AU_K_BOOT, NULL);                       // next second: allowed again
     CHECK(count("zb_set") >= 16);
@@ -67,6 +68,24 @@ TEST(t_loop_guard)
     advance(5000);
     ev_zb(D1, "state", "\"OFF\"", "\"ON\"", 0);
     CHECK_EQ_INT(count_res(1, "ok"), 2);
+}
+
+TEST(t_loop_guard_other_setter)
+{
+    // rule 1 turns D1 on (from MQTT); rule 2 turns it off after a wait when it sees ON: the echo of rule 1's set must start rule 2
+    LOAD(R("{\"id\":1,\"when\":[{\"t\":\"boot\"}],\"do\":[{\"a\":\"zb\",\"dev\":\"0x00124b0000000001\",\"set\":{\"state\":\"ON\"}}]},"
+           "{\"id\":2,\"when\":[{\"t\":\"zb\",\"dev\":\"0x00124b0000000001\",\"key\":\"state\",\"eq\":\"ON\"}],"
+           "\"do\":[{\"a\":\"wait\",\"s\":2},{\"a\":\"zb\",\"dev\":\"0x00124b0000000001\",\"set\":{\"state\":\"OFF\"}}]}"));
+    clear_rec();
+    ev_sys(AU_K_BOOT, NULL);
+    CHECK_EQ_INT(count("zb_set"), 1);
+    advance(300);
+    ev_zb(D1, "state", "\"ON\"", "\"OFF\"", AU_F_ORIGIN_AUTO);   // echo of rule 1's set
+    advance(3000);
+    CHECK_EQ_INT(count("zb_set"), 2);                             // rule 2 ran: OFF sent
+    ev_zb(D1, "state", "\"OFF\"", "\"ON\"", AU_F_ORIGIN_AUTO);   // echo of rule 2's own set: not for rule 2 (and it wants ON)
+    advance(3000);
+    CHECK_EQ_INT(count("zb_set"), 2);
 }
 
 TEST(t_chain_depth)
@@ -112,6 +131,7 @@ int main(void)
     RUN(t_rate_limit_window);
     RUN(t_global_cap);
     RUN(t_loop_guard);
+    RUN(t_loop_guard_other_setter);
     RUN(t_chain_depth);
     RUN(t_self_chain_bounded);
     return finish("test_limits");
