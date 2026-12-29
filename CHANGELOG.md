@@ -5,6 +5,19 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-29
+
+### Fixed
+
+- Loop guard: an echo of a rule's `zb` set blocked every rule that has any `zb` action on that device, so "turn it off 2 min after
+  another rule turned it on" never ran. Now only the rule that made the last set of the device is skipped (SCHEMA C4).
+- `queued`: the pending runs used the event of the last trigger (`{{val}}` of the 3rd message for both); each pending run keeps
+  its own event now and a third pending event is dropped.
+- Sunrise / sunset times were cached for the day: new coordinates (or a new time zone) took effect only the next day.
+- Actions skipped by the global cap of 20 actions/s were silent: logged once per run, rule result `err:limit`.
+
+Found on hardware (XZG T-ETH-Lite, PR #291). Host tests for each.
+
 ## [0.2.0] - 2026-12-29
 
 ### Added

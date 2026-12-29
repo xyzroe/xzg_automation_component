@@ -11,6 +11,17 @@ au_set_t *au_S;
 
 static struct { uint64_t dev; uint8_t on; } s_av[8];   // zb availability cache
 static uint8_t s_avn;
+static struct { uint64_t dev; uint8_t id; } s_zbset[8];   // loop guard: the last rule that set each device
+static uint8_t s_zbsn;
+static void zbset_mark(uint64_t dev, uint8_t id)
+{
+    int i = 0;
+    while (i < s_zbsn && s_zbset[i].dev != dev) i++;
+    if (i == s_zbsn) { if (s_zbsn < 8) s_zbsn++; else i = 7; }   // full: the newest takes the last slot
+    for (; i > 0; i--) s_zbset[i] = s_zbset[i - 1];                // most recent first
+    s_zbset[0].dev = dev;
+    s_zbset[0].id = id;
+}
 static struct { char name[12]; char val[16]; } s_var[AU_VARS];
 static uint32_t s_min;                                  // last processed wall minute
 static char s_buf[260], s_top[260];
@@ -200,6 +211,7 @@ static int act(au_rule_t *r, const au_node_t *n)
         if (!P->zb_set) return E_UNSUP;
         if (n->flag & NF_GRP) d = P->zb_group ? P->zb_group((uint16_t)n->dev) : 0;
         if (d) rc = P->zb_set(d, n->b2, tpl(AU_P(n->s2), &r->ev));
+        if (d && !(n->flag & NF_GRP)) zbset_mark(d, r->id);
         break;
     }
     case A_IR:
@@ -287,8 +299,9 @@ static void finish(au_rule_t *r, const char *res, int depth)
         }
     }
     if (r->pend && !r->run && r->pslot != 0xFF) {
-        r->pend--;
-        start(r, &S->pev[r->pslot], 0, false);
+        au_event_t e = S->pev[r->pslot];   // oldest first; the second one moves up
+        if (--r->pend) S->pev[r->pslot] = S->pev[r->pslot + 1];
+        start(r, &e, 0, false);
     }
 }
 
@@ -305,7 +318,10 @@ static void steps(au_rule_t *r, int depth)
             if (P->running) P->running(0);
             return;
         }
-        if (!au_cap_take(now())) continue;
+        if (!au_cap_take(now())) {   // over the global cap: the action is skipped, say so once per run
+            if (!r->err) { r->err = E_LIMIT; if (P->log) P->log(r->id, "action cap 20/s: actions skipped"); }
+            continue;
+        }
         int e = act(r, n);
         if (e && !r->err) r->err = (uint8_t)e;
     }
@@ -319,8 +335,7 @@ static void start(au_rule_t *r, const au_event_t *e, int depth, bool force)
     struct tm lt;
     if (r->run) {
         if (!force && r->mode == M_QUEUED) {
-            if (r->pend < 2) r->pend++;
-            if (r->pslot != 0xFF) S->pev[r->pslot] = *e;
+            if (r->pend < 2 && r->pslot != 0xFF) S->pev[r->pslot + r->pend++] = *e;   // a third pending event is dropped
             return;
         }
         if (!force && r->mode == M_SINGLE) return;
@@ -352,12 +367,12 @@ static void fire(au_rule_t *r, const au_event_t *e)
 
 /* ---------------------------------------------------------------- triggers */
 
-static bool own_set(const au_rule_t *r, uint64_t dev)   // loop guard: this rule sets dev itself
+// loop guard: a report that comes back from a set made by rules (AU_F_ORIGIN_AUTO) does not trigger the rule that made the
+// last set of this device; other rules see it ("turn off 2 min after a rule turned it on" works)
+static bool own_set(const au_rule_t *r, uint64_t dev)
 {
-    for (int i = 0; i < r->na + r->ne; i++) {
-        const au_node_t *a = &S->nd[i < r->na ? r->a0 + i : r->e0 + i - r->na];
-        if (a->tag == A_ZB && !(a->flag & NF_GRP) && a->dev == dev) return true;
-    }
+    for (int i = 0; i < s_zbsn; i++)
+        if (s_zbset[i].dev == dev) return s_zbset[i].id == r->id;
     return false;
 }
 
@@ -429,7 +444,7 @@ static bool hit(const au_rule_t *r, au_node_t *n, const au_event_t *e)
 
 /* ---------------------------------------------------------------- public engine API */
 
-void au_engine_init(const au_port_t *p) { P = p; memset(s_av, 0, sizeof s_av); s_avn = 0; }
+void au_engine_init(const au_port_t *p) { P = p; memset(s_av, 0, sizeof s_av); s_avn = 0; s_zbsn = 0; }
 
 void au_engine_swap(au_set_t *s)
 {
