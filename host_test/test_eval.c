@@ -197,6 +197,17 @@ TEST(t_any_not_var_ruleon)
     ev_sys(AU_K_BOOT, NULL); ev_sys(AU_K_NET_UP, NULL); CHECK_EQ_INT(count_res(2, "ok"), 1);
 }
 
+TEST(t_ble_bool_condition)
+{
+    // a BLE on/off value reads 1/0; the editor writes true/false
+    ble_put(MAC1, 52, 1, 1.0f, 5);
+    LOAD(R("{\"id\":1,\"when\":[{\"t\":\"boot\"}],\"if\":[{\"c\":\"ble\",\"mac\":\"a4:c1:38:00:00:01\",\"prop\":52,\"eq\":true}]," LOGDO "},"
+           "{\"id\":2,\"when\":[{\"t\":\"boot\"}],\"if\":[{\"c\":\"ble\",\"mac\":\"a4:c1:38:00:00:01\",\"prop\":52,\"eq\":false}]," LOGDO "},"
+           "{\"id\":3,\"when\":[{\"t\":\"boot\"}],\"if\":[{\"c\":\"ble\",\"mac\":\"a4:c1:38:00:00:01\",\"prop\":52,\"ne\":false}]," LOGDO "}"));
+    ev_sys(AU_K_BOOT, NULL);
+    CHECK_EQ_INT(count_res(1, "ok"), 1); CHECK_EQ_INT(count_res(2, "cond"), 1); CHECK_EQ_INT(count_res(3, "ok"), 1);
+}
+
 #define DA2 0x00124b00000000a2ull   // not touched by other tests (the engine keeps its availability cache across init)
 TEST(t_ble_zb_online_conditions)
 {
@@ -461,6 +472,7 @@ int main(void)
     RUN(t_conditions_and_else);
     RUN(t_any_not_var_ruleon);
     RUN(t_ble_zb_online_conditions);
+    RUN(t_ble_bool_condition);
     RUN(t_time_condition_unset_clock);
     RUN(t_actions_templates);
     RUN(t_null_port_member);

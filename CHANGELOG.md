@@ -5,6 +5,12 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-29
+
+### Fixed
+
+- `eq` / `ne` with `true` / `false` against a number (BLE on/off values read 1/0): a BLE condition on an on/off value never held.
+
 ## [0.4.1] - 2026-12-29
 
 ### Fixed
