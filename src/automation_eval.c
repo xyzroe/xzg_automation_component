@@ -178,6 +178,7 @@ static bool cond(const au_node_t *n)
         return (r && r->on) == n->b2;
     }
     case C_MQTTUP: return (P->mqtt_up && P->mqtt_up()) == n->b1;
+    case C_IR: return P->ir_get && P->ir_get((uint16_t)n->n, AU_P(n->s1), b, sizeof b) && cmp_hold(n, b);
     case C_ANY:
         for (int i = 0; i < n->b1; i++)
             if (cond(&S->nd[n->n + i])) return true;

@@ -5,6 +5,14 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
+### Added
+
+- `ir` condition: the assumed state of an IR virtual device (`{"c":"ir","dev":32,"key":"mode","eq":"cool"}`; air conditioner
+  `on mode temp fan swing`, fan `on speed osc`). New port member `ir_get` (NULL = always false). The state is the last command
+  sent, there is no feedback from the appliance; a condition only (no trigger, `chg`/`cross` refused). SCHEMA.md.
+
 ## [0.2.1] - 2026-12-29
 
 ### Fixed

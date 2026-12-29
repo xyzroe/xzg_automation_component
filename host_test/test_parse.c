@@ -333,6 +333,17 @@ TEST(t_ir_device)
     ERR(IRA("{\"a\":\"ir\",\"dev\":31,\"k\":\"Power\"}"), AU_E_FIELD, "rules[0].do[0].k");
     ERR(IRA("{\"a\":\"ir\",\"dev\":31,\"k\":\"abcdefghijklmnopq\"}"), AU_E_FIELD, "rules[0].do[0].k");
     ERR(IRA("{\"a\":\"ir\",\"dev\":31,\"k\":5}"), AU_E_TYPE, "rules[0].do[0].k");
+    // IR state condition (assumed state, condition only)
+#define IRC(c) R("{\"id\":1,\"when\":[{\"t\":\"boot\"}],\"if\":[" c "],\"do\":[{\"a\":\"log\",\"text\":\"x\"}]}")
+    s = compile_s(IRC("{\"c\":\"ir\",\"dev\":32,\"key\":\"mode\",\"eq\":\"cool\"}"), AU_BLK_ALL, &e); CHECK(s != NULL); au_free(s);
+    s = compile_s(IRC("{\"c\":\"any\",\"of\":[{\"c\":\"ir\",\"dev\":33,\"key\":\"speed\",\"ge\":2}]}"), AU_BLK_ALL, &e); CHECK(s != NULL); au_free(s);
+    CHECK(expect_err(IRC("{\"c\":\"ir\",\"dev\":32,\"key\":\"on\",\"eq\":true}"), AU_E_UNSUPPORTED, NULL, AU_BLK_ALL & ~AU_BLK_IR));
+    ERR(IRC("{\"c\":\"ir\",\"key\":\"on\",\"eq\":true}"), AU_E_FIELD, "rules[0].if[0].dev");
+    ERR(IRC("{\"c\":\"ir\",\"dev\":32,\"key\":\"volume\",\"eq\":1}"), AU_E_FIELD, "rules[0].if[0].key");
+    ERR(IRC("{\"c\":\"ir\",\"dev\":32,\"key\":\"on\"}"), AU_E_FIELD, "rules[0].if[0].eq");
+    ERR(IRC("{\"c\":\"ir\",\"dev\":32,\"key\":\"temp\",\"chg\":true}"), AU_E_FIELD, "rules[0].if[0].eq");
+    { uint64_t d[4]; au_set_t *z = compile_s(IRC("{\"c\":\"ir\",\"dev\":32,\"key\":\"mode\",\"eq\":\"cool\"}"), AU_BLK_ALL, &e);
+      CHECK(z && au_devs(z, d, 4) == 0); au_free(z); }   // not a zigbee device
     ERR(IRA("{\"a\":\"ir\",\"dev\":0,\"k\":\"a\"}"), AU_E_FIELD, "rules[0].do[0].dev");
     ERR(IRA("{\"a\":\"ir\",\"dev\":31,\"preset\":\"x\",\"k\":\"a\"}"), AU_E_FIELD, "rules[0].do[0].dev");
     ERR(IRA("{\"a\":\"ir\",\"dev\":31,\"set\":{}}"), AU_E_FIELD, "rules[0].do[0].set");
