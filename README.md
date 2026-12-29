@@ -25,7 +25,7 @@ libc and cJSON only. The application feeds events in and supplies the platform t
   MQTT message (with `+` / `#` and JSON field), MQTT connection, time of day, sunrise / sunset with offset, interval, boot, network, heap.
 - Conditions: the same sources plus time windows, weekdays, variables, rule state, `any` and `not`.
 - Actions: Zigbee set (device or group), BLE / IR commands, MQTT publish with templates, radio reset, restart, `wait`, variables, rule calls, log.
-- Run modes `single`, `restart`, `queued`; per-rule rate limit (10 runs / 10 s -> off 60 s), global cap 20 actions/s, chaining depth limit.
+- Run modes `single`, `restart`, `queued`; per-rule rate limit (default 10 runs / 10 s -> off 60 s), global cap (default 20 actions/s), both runtime settings (`au_engine_tune`), chaining depth limit.
 - Block groups can be switched off per build (`AU_BLK_*`); Zigbee blocks are left out when built with `XZG_NO_COORDINATOR=1`.
 - Size limits per set (`AU_LIMITS_SMALL` for 4 MB / no PSRAM, `AU_LIMITS_BIG` with PSRAM); errors carry a JSON path.
 

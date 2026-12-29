@@ -5,6 +5,14 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-29
+
+### Added
+
+- `au_engine_tune()` / `au_engine_tune_get()`: the per-rule rate limit (runs, window, off time) and the global action
+  cap are runtime settings now (`au_tune_t`, 0 = default, values clamped: runs 1-100, window 1-255 s, off 1-3600 s,
+  cap 1-100/s). Defaults unchanged (10 runs / 10 s -> off 60 s, 20 actions/s). The rate-limit log line names the off time.
+
 ## [0.3.0] - 2026-12-29
 
 ### Added

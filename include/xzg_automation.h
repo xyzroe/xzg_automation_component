@@ -65,6 +65,15 @@ typedef struct {
 
 #define AU_LIMITS_SMALL {16, 4, 4, 8, 4,  8192, 2048,  96, 128}  // 4 MB or no PSRAM
 #define AU_LIMITS_BIG   {48, 4, 4, 8, 4, 24576, 6144, 128, 256}  // PSRAM
+/* runtime protection settings (au_engine_tune); 0 in a field = its default, other values are clamped */
+typedef struct {
+    uint8_t rate_n;      // runs per window per rule, 1..100 (10)
+    uint8_t rate_win_s;  // window, 1..255 s (10)
+    uint16_t rate_off_s; // rule off after the limit, 1..3600 s (60)
+    uint8_t cap_s;       // global actions per second, 1..100 (20)
+} au_tune_t;
+#define AU_TUNE_DEFAULT {10, 10, 60, 20}
+
 #define AU_WAIT_MAX_S   86400u
 #define AU_EVERY_MIN_S  10u
 #define AU_VARS         8      // global variables, name <= 11 chars, value <= 15 chars (JSON literal)
@@ -131,6 +140,8 @@ uint32_t au_engine_tick(uint32_t now_ms);                // call at least once p
                                                             // (<= 1000)
 bool au_engine_run(uint8_t id);                          // run actions now, conditions skipped; false = no such rule
 bool au_engine_enable(uint8_t id, bool on);              // runtime switch; calls port->save_enabled; false = no rule
+void au_engine_tune(const au_tune_t *t);                  // NULL = defaults; may be called at any time
+void au_engine_tune_get(au_tune_t *t);                   // values in use (after clamping)
 uint32_t au_engine_drops(void);                          // actions dropped by the global cap
 // JSON array body for GET /api/automation "rules": [{"id":1,"name":"..","on":true,"runs":12,"last":1735412345,"res":"ok"}]
 // res: "" never ran, "ok", "cond", "rate", "err:<code>". Returns length written (truncates at a whole element).
