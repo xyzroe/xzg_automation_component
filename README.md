@@ -56,6 +56,10 @@ au_engine_swap(set);                                            // engine owns t
 
 A runnable version: [examples/basic](examples/basic).
 
+## 🏗️ Architecture
+
+<p align="center"><img src="https://raw.githubusercontent.com/xyzroe/xzg_automation_component/main/docs/diagrams/architecture.svg" alt="Architecture: application event, trigger, conditions, do or else actions, platform function table" width="480"></p>
+
 ## 🔌 Integration API
 
 - `include/xzg_automation.h`: compile / free, introspection (`au_subs`, `au_devs`, `au_mqtt_filters`), engine control
