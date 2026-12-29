@@ -5,6 +5,14 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-29
+
+### Added
+
+- `ir` action on an IR virtual device: `{"a":"ir","dev":32,"set":{"mode":"cool","temp":23}}` (air conditioner / fan state) or
+  `{"a":"ir","dev":31,"k":"power"}` (key of a remote or fan). Checked at load (id, key id, known `set` fields, plain values), sent as the
+  IR commands `set` / `press` through the existing `au_port_t.ir_cmd`; no port change. Host tests for parse errors and dispatch.
+
 ## [0.1.0] - 2026-12-28
 
 ### Added

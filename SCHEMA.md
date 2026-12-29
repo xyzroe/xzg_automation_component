@@ -89,7 +89,7 @@ Each line gives the JSON tag, its meaning, and the source API verified at the pi
 | Tag | Fields | Target API |
 |---|---|---|
 | `zb` | `dev` (device IEEE or group `group_N`), `ep` (0), `set` (object, templates allowed) | `xzg_zigbee_set(ieee, ep, json)` (`xzg_zigbee.h:56`): queue only, any task. A group is the pseudo-IEEE (`zb_group_ieee()`) |
-| `ir` | `preset` (name) or `code` object | `xzg_ir_command("send"/preset name, json, len, NULL)` (`xzg_ir.h:95`); NULL reply = queue |
+| `ir` | `preset` (name) or `code` object, or `dev` (virtual device id) + `k` (key) or `set` (object) | `xzg_ir_command("send"/preset name/"press"/"set", json, len, NULL)` (`xzg_ir.h:95`); NULL reply = queue. Virtual devices: IR v0.3.x `docs/IR_INTERFACES.md` "Commands" `press` / `set` |
 | `ble` | `cmd`, `json` | `xzg_ble_command(name, json, len, NULL)` (`xzg_ble.h:61`) |
 | `mqtt` | `topic` (absolute, or relative `~/x` = `<mqttCfg.topic>/x`), `payload` (template), `retain`, `qos` 0/1 | new `mqtt_au_publish()` in `main/mqtt.c`, which uses `esp_mqtt_client_enqueue` (non-blocking) and refuses when disconnected. Topics `<topic>/cmd/#` are **refused**, so a rule cannot drive the gateway's own commands |
 | `radio_reset` | `uart` 1-2 | `zb_ctl_can_reset(idx)` + `zb_ctl_run_async(idx, ZB_SEQ_RESET)` (`main/zb_ctl.h:31,33`); not while `zb_ctl_is_busy`; **at most 1 per 10 min per UART** |
@@ -144,6 +144,13 @@ Error codes: `json`, `version`, `limit`, `field`, `type`, `dup_id`, `unknown_blo
 - **`net`** trigger `state` `up`/`down`; **`mqtt_conn`** `state` `up`/`down`; **`zb_avail`** `state` `online|offline|joined|left`.
 - **`radio`** trigger: `uart` 0-2 (0 = any), `ev` `info`/`fw` (default `info`).
 - **`ir`** trigger: `preset` (name, <= 23 chars) **or** `proto` (name, <= 15) + optional `code` (hex text, compared case-insensitively; byte protocols: `"0x"` + the `data` hex of `T/ir/received`, e.g. `"0x11DA2700C5"`; address/command protocols: `"0x%lX"` of `address<<16 | command`, e.g. NEC address 4 command 8 = `"0x40008"`). Action: `preset` (sent as `ir_cmd(preset, NULL, 0)`; the glue turns that into IR command `run` `{"name":preset}`) **or** `code` object (sent as `ir_cmd("send", <code object JSON>, len)`).
+- **`ir`** action on a **virtual device** (since 0.2.0): `dev` (id 1-65535, as in `GET /api/ir/devices`) and exactly one of
+  - `k`: id of a key, 1-16 characters `a-z` `0-9` `_` (remote, fan, any key of a learned device) -> `ir_cmd("press", {"k":k,"dev":dev})`;
+  - `set`: non-empty object with only the fields `on` `mode` `temp` `fan` `swing` (air conditioner) or `on` `speed` `osc` (fan), each a
+    string, number or bool -> `ir_cmd("set", {..set..,"dev":dev})`. String values may hold templates (`{"temp":"{{val}}"}` is sent as
+    `"temp":"23"`; the IR component accepts numbers only, so prefer literals). Values and whether the device has the field are checked by
+    the IR component when sent (`badValue`, `notLearned`, `notFound` arrive as an IR error event, the action itself is queued = `ok`).
+  - `dev` cannot be combined with `preset` / `code` (`field` error at `dev`). Without the IR block: `unsupported`.
 - **`ble`** action: `cmd` (command name) + `json` (object, passed as text).
 - **`mqtt`** trigger: `topic` (filter, `+`/`#`), optional `key` (top-level JSON field of the payload), optional comparator on that value (or on the payload head when no key). Action: `topic` (absolute, or `"~/x"` = `<mqttCfg.topic>/x`), `payload` (string template, default `""`), `retain` default false, `qos` 0/1 default 0.
 - **`var`** action: `name` (<= 11 chars, `[A-Za-z0-9_]`), exactly one of `set` (literal or template string) / `add` (number). Unknown variable reads as absent; at most `AU_VARS` (8) distinct names per set, else `limit`.

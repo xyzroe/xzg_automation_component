@@ -318,6 +318,29 @@ TEST(t_helpers)
     CHECK(au_hash("a") == xf || au_hash("a") == (uint16_t)h);   // xor-fold or truncation
 }
 
+
+#define IRA(a) R("{\"id\":1,\"when\":[{\"t\":\"boot\"}],\"do\":[" a "]}")
+TEST(t_ir_device)
+{
+    au_err_t e;
+    au_set_t *s = compile_s(IRA("{\"a\":\"ir\",\"dev\":32,\"set\":{\"mode\":\"cool\",\"temp\":23.5,\"on\":true}}"), AU_BLK_ALL, &e);
+    CHECK(s != NULL); au_free(s);
+    s = compile_s(IRA("{\"a\":\"ir\",\"dev\":31,\"k\":\"vol_up\"}"), AU_BLK_ALL, &e); CHECK(s != NULL); au_free(s);
+    // -IR build: refused as unsupported
+    CHECK(expect_err(IRA("{\"a\":\"ir\",\"dev\":31,\"k\":\"a\"}"), AU_E_UNSUPPORTED, NULL, AU_BLK_ALL & ~AU_BLK_IR));
+    ERR(IRA("{\"a\":\"ir\",\"dev\":31}"), AU_E_FIELD, "rules[0].do[0].k");
+    ERR(IRA("{\"a\":\"ir\",\"dev\":31,\"k\":\"a\",\"set\":{\"on\":true}}"), AU_E_FIELD, "rules[0].do[0].k");
+    ERR(IRA("{\"a\":\"ir\",\"dev\":31,\"k\":\"Power\"}"), AU_E_FIELD, "rules[0].do[0].k");
+    ERR(IRA("{\"a\":\"ir\",\"dev\":31,\"k\":\"abcdefghijklmnopq\"}"), AU_E_FIELD, "rules[0].do[0].k");
+    ERR(IRA("{\"a\":\"ir\",\"dev\":31,\"k\":5}"), AU_E_TYPE, "rules[0].do[0].k");
+    ERR(IRA("{\"a\":\"ir\",\"dev\":0,\"k\":\"a\"}"), AU_E_FIELD, "rules[0].do[0].dev");
+    ERR(IRA("{\"a\":\"ir\",\"dev\":31,\"preset\":\"x\",\"k\":\"a\"}"), AU_E_FIELD, "rules[0].do[0].dev");
+    ERR(IRA("{\"a\":\"ir\",\"dev\":31,\"set\":{}}"), AU_E_FIELD, "rules[0].do[0].set");
+    ERR(IRA("{\"a\":\"ir\",\"dev\":31,\"set\":{\"color\":1}}"), AU_E_FIELD, "rules[0].do[0].set");
+    ERR(IRA("{\"a\":\"ir\",\"dev\":31,\"set\":{\"temp\":[1]}}"), AU_E_TYPE, "rules[0].do[0].set");
+    ERR(IRA("{\"a\":\"ir\",\"dev\":31,\"set\":3}"), AU_E_TYPE, "rules[0].do[0].set");
+}
+
 int main(void)
 {
     set_tz("UTC0");
@@ -331,5 +354,6 @@ int main(void)
     RUN(t_forward_compat);
     RUN(t_pool_limit);
     RUN(t_helpers);
+    RUN(t_ir_device);
     return finish("test_parse");
 }
