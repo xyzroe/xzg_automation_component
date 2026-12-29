@@ -53,7 +53,9 @@ static bool cmp_ok(const au_node_t *n, const char *v, const char *old)
     switch (n->cmp) {
     case CM_EQ:
     case CM_NE: {
-        bool eq = n->numlit ? (isn && x == n->f) : !strcmp(v, AU_P(n->s2));
+        const char *l = AU_P(n->s2);
+        bool eq = n->numlit ? (isn && x == n->f) : !strcmp(v, l);
+        if (!n->numlit && isn && (!strcmp(l, "true") || !strcmp(l, "false"))) eq = (x != 0) == (l[0] == 't');   // BLE on/off reads 1/0
         return n->cmp == CM_EQ ? eq : !eq;
     }
     case CM_LT: return isn && x < n->f;
