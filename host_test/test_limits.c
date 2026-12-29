@@ -124,12 +124,45 @@ TEST(t_self_chain_bounded)
     CHECK(count_res(2, "ok") + count_res(3, "ok") <= 4);
 }
 
+TEST(t_tune)
+{
+    au_tune_t t = {3, 5, 20, 0}, g;                       // 3 runs / 5 s -> off 20 s, cap default
+    au_engine_tune(&t); au_engine_tune_get(&g);
+    CHECK_EQ_INT(g.rate_n, 3); CHECK_EQ_INT(g.rate_win_s, 5); CHECK_EQ_INT(g.rate_off_s, 20); CHECK_EQ_INT(g.cap_s, 20);
+    LOAD(R("{\"id\":1,\"when\":[{\"t\":\"boot\"}]," LOGDO "}"));
+    for (int i = 0; i < 4; i++) { ev_sys(AU_K_BOOT, NULL); advance(500); }
+    CHECK_EQ_INT(count_res(1, "ok"), 3);
+    CHECK(has_log(1, "off 20 s"));
+    advance(21000); ev_sys(AU_K_BOOT, NULL);
+    CHECK_EQ_INT(count_res(1, "ok"), 4);                  // back after 20 s
+    au_tune_t big = {255, 0, 9999, 255};                  // clamped
+    au_engine_tune(&big); au_engine_tune_get(&g);
+    CHECK_EQ_INT(g.rate_n, 100); CHECK_EQ_INT(g.rate_win_s, 10); CHECK_EQ_INT(g.rate_off_s, 3600); CHECK_EQ_INT(g.cap_s, 100);
+    au_engine_tune(NULL); au_engine_tune_get(&g);
+    CHECK_EQ_INT(g.rate_n, 10); CHECK_EQ_INT(g.cap_s, 20);
+}
+
+TEST(t_tune_cap)
+{
+    au_tune_t t = {0, 0, 0, 5};
+    au_engine_tune(&t);
+    LOAD(R("{\"id\":1,\"when\":[{\"t\":\"boot\"}],\"do\":[{\"a\":\"zb\",\"dev\":\"0x00124b0000000001\",\"set\":{\"a\":1}},{\"a\":\"zb\",\"dev\":\"0x00124b0000000001\",\"set\":{\"a\":2}},"
+           "{\"a\":\"zb\",\"dev\":\"0x00124b0000000001\",\"set\":{\"a\":3}},{\"a\":\"zb\",\"dev\":\"0x00124b0000000001\",\"set\":{\"a\":4}},{\"a\":\"zb\",\"dev\":\"0x00124b0000000001\",\"set\":{\"a\":5}},"
+           "{\"a\":\"zb\",\"dev\":\"0x00124b0000000001\",\"set\":{\"a\":6}},{\"a\":\"zb\",\"dev\":\"0x00124b0000000001\",\"set\":{\"a\":7}}]}"));
+    advance(2000); clear_rec();
+    ev_sys(AU_K_BOOT, NULL); advance(300);
+    CHECK_EQ_INT(count("zb_set"), 5);
+    au_engine_tune(NULL);
+}
+
 int main(void)
 {
     set_tz("UTC0");
     RUN(t_rate_limit);
     RUN(t_rate_limit_window);
     RUN(t_global_cap);
+    RUN(t_tune);
+    RUN(t_tune_cap);
     RUN(t_loop_guard);
     RUN(t_loop_guard_other_setter);
     RUN(t_chain_depth);

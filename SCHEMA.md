@@ -191,8 +191,8 @@ Always available (no bit): `time`, `every`, `boot`, `net`, `heap`, `rule` trigge
 Subscription mask: bit `1u << kind`. The glue copies mask, device list and mqtt filters at swap time; producers never touch an `au_set_t`.
 
 ### C4. Who does what (engine vs glue)
-- Engine: parse, matching, conditions, templates, run state, `wait`/`every`/`time`/`for` deadlines (from `au_engine_tick`), per-rule rate limit (10 runs / 10 s -> off 60 s, logged, not persisted), global cap 20 actions/s (actions over the cap are skipped; logged once per run, result `err:limit`), rule chaining depth, variables, availability cache, `heap` hysteresis, status JSON.
-- Glue: queue/task, pause (flash mode, OTA), 60 s start delay, loop-guard echo cache (last 8 (dev,key) set by rules, 2 s) and own-publish topic hash (3 s), radio reset limit (1/10 min/uart), restart limit (1/h, not < 10 min uptime), safe mode, rules file, `automationCfg`.
+- Engine: parse, matching, conditions, templates, run state, `wait`/`every`/`time`/`for` deadlines (from `au_engine_tick`), per-rule rate limit (default 10 runs / 10 s -> off 60 s, logged, not persisted), global cap (default 20 actions/s; both set with `au_engine_tune`) (actions over the cap are skipped; logged once per run, result `err:limit`), rule chaining depth, variables, availability cache, `heap` hysteresis, status JSON.
+- Glue: queue/task, pause (flash mode, OTA), start delay (XZG: 60 s, setting), loop-guard echo cache (last 8 (dev,key) set by rules, 2 s) and own-publish topic hash (3 s), radio reset limit (1/10 min/uart), restart limit (1/h, not < 10 min uptime), safe mode, rules file, `automationCfg`.
 - `last` in status is unix time from `port->wall` (0 when never ran or the clock was unset).
 
 ### C5. REST additions (binding for A3/A4/A5)
