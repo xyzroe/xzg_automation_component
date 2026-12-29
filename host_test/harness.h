@@ -122,8 +122,19 @@ static bool f_ble_get(uint64_t mac, uint8_t prop, uint8_t inst, float *val, uint
 }
 static int f_ble_cmd(const char *name, const char *json, int len)
 { char b[160]; snprintf(b, sizeof b, "%.*s", len > 0 ? len : 0, json ? json : ""); rec("ble_cmd", 0, 0, 0, name, b); return 0; }
+static int g_ir_rc;   // return of ir_cmd (-1 = the IR component refused)
 static int f_ir_cmd(const char *name, const char *json, int len)
-{ char b[160]; snprintf(b, sizeof b, "%.*s", len > 0 ? len : 0, json ? json : ""); rec("ir_cmd", 0, 0, 0, name, b); return 0; }
+{ char b[160]; snprintf(b, sizeof b, "%.*s", len > 0 ? len : 0, json ? json : ""); rec("ir_cmd", 0, 0, 0, name, b); return g_ir_rc; }
+// assumed IR device state: device 32 = air conditioner, 33 = fan
+static const char *g_ir_mode = "\"cool\"";
+static bool f_ir_get(uint16_t dev, const char *key, char *out, size_t n)
+{
+    const char *v = dev == 32 ? (!strcmp(key, "mode") ? g_ir_mode : !strcmp(key, "temp") ? "24" : !strcmp(key, "on") ? (strcmp(g_ir_mode, "\"off\"") ? "true" : "false") : NULL)
+                  : dev == 33 ? (!strcmp(key, "on") ? "true" : !strcmp(key, "speed") ? "2" : !strcmp(key, "osc") ? "false" : NULL) : NULL;
+    if (!v) return false;
+    snprintf(out, n, "%s", v);
+    return true;
+}
 static int f_mqtt_pub(const char *topic, const char *payload, int qos, bool retain)
 { rec("mqtt_pub", 0, 0, 0, topic, payload); g_rec[g_nrec - 1].qos = qos; g_rec[g_nrec - 1].retain = retain; return 0; }
 static bool f_mqtt_up(void) { return g_mqtt_up; }
@@ -142,7 +153,7 @@ static void reset_port(void)
 {
     memset(&g_port, 0, sizeof g_port);
     g_port.now_ms = f_now_ms; g_port.wall = f_wall; g_port.zb_get = f_zb_get; g_port.zb_set = f_zb_set;
-    g_port.zb_group = f_zb_group; g_port.ble_get = f_ble_get; g_port.ble_cmd = f_ble_cmd; g_port.ir_cmd = f_ir_cmd;
+    g_port.zb_group = f_zb_group; g_port.ble_get = f_ble_get; g_port.ble_cmd = f_ble_cmd; g_port.ir_cmd = f_ir_cmd; g_port.ir_get = f_ir_get; g_ir_rc = 0;
     g_port.mqtt_pub = f_mqtt_pub; g_port.mqtt_up = f_mqtt_up; g_port.mqtt_base = f_mqtt_base;
     g_port.radio_reset = f_radio_reset; g_port.restart = f_restart; g_port.log = f_log; g_port.state = f_state;
     g_port.save_enabled = f_save_enabled; g_port.running = f_running;

@@ -80,6 +80,7 @@ Each line gives the JSON tag, its meaning, and the source API verified at the pi
 | `var` | `name`, comparator | engine variables |
 | `rule_on` | `id`, `on` | engine |
 | `mqtt_up` | bool | mqtt connected flag |
+| `ir` | `dev` (IR virtual device id), `key` (`on` `mode` `temp` `fan` `swing` air conditioner; `on` `speed` `osc` fan) + comparator | `ir_get(dev, key)`: ASSUMED state = the last command sent (no feedback from the appliance; presses on the original remote count only while the IR receiver listens continuously). Condition only, no state trigger; `chg`/`cross` refused |
 | `any` | array of ≤ 4 simple conditions (OR) | engine |
 | `not` | one condition | engine |
 | `for` | on a trigger: `"for":60` = the value stays true for N seconds | a timer re-checks with the getter; cancelled by an opposite event |
@@ -167,7 +168,7 @@ Error codes: `json`, `version`, `limit`, `field`, `type`, `dup_id`, `unknown_blo
 |---|---|---|
 | AU_BLK_ZB | `zb` | `zb`, `zb_action`, `zb_avail`, `zb_net` triggers; `zb`, `zb_online` conditions; `zb` action |
 | AU_BLK_BLE | `ble` | `ble` trigger/condition/action |
-| AU_BLK_IR | `ir` | `ir` trigger/action |
+| AU_BLK_IR | `ir` | `ir` trigger/action, `ir` condition |
 | AU_BLK_RADIO | `radio` | `radio` trigger, `radio_reset` action |
 | AU_BLK_MQTT | `mqtt` | `mqtt` trigger/action, `mqtt_conn` trigger, `mqtt_up` condition |
 | AU_BLK_SYS | `sys` | `restart` action |

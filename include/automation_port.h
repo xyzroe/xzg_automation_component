@@ -27,6 +27,9 @@ typedef struct au_port {
     bool (*ble_get)(uint64_t mac, uint8_t prop, uint8_t inst, float *val, uint32_t *age_s);
     int (*ble_cmd)(const char *name, const char *json, int len);
     int (*ir_cmd)(const char *name, const char *json, int len);   // name = "send", a preset name, or "press" / "set" (IR virtual device, json has "dev")
+    // ir: assumed state field of IR virtual device `dev` (air conditioner: mode temp fan swing, "on" = mode != off; fan: on
+    //     speed osc) as a JSON literal ("\"cool\"", 24, true). false = no such device / field. Never called from a hook.
+    bool (*ir_get)(uint16_t dev, const char *key, char *out, size_t n);
 
     int (*mqtt_pub)(const char *topic, const char *payload, int qos, bool retain); // topic already absolute; glue refuses
                                                                                    // <topic>/cmd/# and when disconnected

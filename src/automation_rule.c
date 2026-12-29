@@ -277,8 +277,8 @@ static const char *const s_tt[] = {"zb", "zb_action", "zb_avail", "zb_net", "ble
                                    "time", "every", "boot", "net", "mqtt_conn", "heap", "rule", NULL};
 static const uint8_t s_tb[] = {AU_BLK_ZB, AU_BLK_ZB, AU_BLK_ZB, AU_BLK_ZB, AU_BLK_BLE, AU_BLK_IR, AU_BLK_RADIO,
                                AU_BLK_MQTT, 0, 0, 0, 0, AU_BLK_MQTT, 0, 0};
-static const char *const s_ct[] = {"zb", "zb_online", "ble", "time", "days", "var", "rule_on", "mqtt_up", "any", "not", NULL};
-static const uint8_t s_cb[] = {AU_BLK_ZB, AU_BLK_ZB, AU_BLK_BLE, 0, 0, 0, 0, AU_BLK_MQTT, 0, 0};
+static const char *const s_ct[] = {"zb", "zb_online", "ble", "time", "days", "var", "rule_on", "mqtt_up", "any", "not", "ir", NULL};
+static const uint8_t s_cb[] = {AU_BLK_ZB, AU_BLK_ZB, AU_BLK_BLE, 0, 0, 0, 0, AU_BLK_MQTT, 0, 0, AU_BLK_IR};
 static const char *const s_at[] = {"zb", "ir", "ble", "mqtt", "radio_reset", "wait", "var", "rule", "log", "restart", NULL};
 static const uint8_t s_ab[] = {AU_BLK_ZB, AU_BLK_IR, AU_BLK_BLE, AU_BLK_MQTT, AU_BLK_RADIO, 0, 0, 0, 0, AU_BLK_SYS};
 static const char *const s_updown[] = {"up", "down", NULL};
@@ -353,6 +353,15 @@ static int pcond(pc_t *c, const cJSON *o, int x, int depth)
     case C_VAR: if (!gvname(c, o, &n->s1) || !gcmp(c, &*o, &c->nd[x])) return 0; break;
     case C_RULEON: if (!gu8(c, o, "id", 1, 255, REQ, &n->b1) || !gbool(c, o, "on", 1, &n->b2)) return 0; break;
     case C_MQTTUP: if (!gbool(c, o, "up", 1, &n->b1)) return 0; break;
+    case C_IR: {   // assumed state of an IR virtual device (air conditioner / fan): the last command sent, no feedback
+        static const char *const fld[] = {"on", "mode", "temp", "fan", "swing", "speed", "osc", NULL};
+        uint8_t f;
+        if (!gint(c, o, "dev", 1, 65535, REQ, &n->n) || !genum(c, o, "key", fld, -1, &f) || !pstr(c, fld[f], &n->s1) ||
+            !gcmp(c, o, n))
+            return 0;
+        if (!n->cmp || n->cmp == CM_CHG || n->cmp == CM_CROSS) return fail(c, AU_E_FIELD, "eq", "eq/ne/lt/gt/le/ge needed");
+        break;
+    }
     case C_ANY:
     case C_NOT: {
         cJSON *of = item(o, "of");

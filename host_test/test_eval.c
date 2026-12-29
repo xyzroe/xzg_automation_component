@@ -425,6 +425,29 @@ TEST(t_ir_device_dispatch)
     CHECK(r && !strcmp(r->a, "press") && !strcmp(r->b, "{\"k\":\"power\",\"dev\":31}"));
 }
 
+// IR condition: assumed state of a virtual device; failed IR command -> result "refused"
+TEST(t_ir_state_condition)
+{
+    LOAD(R("{\"id\":1,\"when\":[{\"t\":\"boot\"}],\"if\":[{\"c\":\"ir\",\"dev\":32,\"key\":\"mode\",\"eq\":\"cool\"},"
+           "{\"c\":\"ir\",\"dev\":32,\"key\":\"temp\",\"ge\":23},{\"c\":\"ir\",\"dev\":33,\"key\":\"speed\",\"eq\":2}]," LOGDO "}"));
+    clear_rec(); ev_sys(AU_K_BOOT, NULL);
+    CHECK(has_log(1, "fired"));
+    g_ir_mode = "\"heat\""; clear_rec(); ev_sys(AU_K_BOOT, NULL);
+    CHECK(!has_log(1, "fired")); CHECK_EQ_INT(count_res(1, "cond"), 1);
+    g_ir_mode = "\"off\"";
+    LOAD(R("{\"id\":1,\"when\":[{\"t\":\"boot\"}],\"if\":[{\"c\":\"ir\",\"dev\":32,\"key\":\"on\",\"eq\":false},"
+           "{\"c\":\"ir\",\"dev\":33,\"key\":\"osc\",\"ne\":true}]," LOGDO "}"));
+    clear_rec(); ev_sys(AU_K_BOOT, NULL);
+    CHECK(has_log(1, "fired"));
+    LOAD(R("{\"id\":1,\"when\":[{\"t\":\"boot\"}],\"if\":[{\"c\":\"ir\",\"dev\":40,\"key\":\"on\",\"eq\":true}]," LOGDO "}"));
+    clear_rec(); ev_sys(AU_K_BOOT, NULL);   // unknown device: false
+    CHECK(!has_log(1, "fired"));
+    g_ir_mode = "\"cool\"";
+    LOAD(R("{\"id\":1,\"when\":[{\"t\":\"boot\"}],\"do\":[{\"a\":\"ir\",\"dev\":32,\"set\":{\"temp\":99}}]}"));
+    g_ir_rc = -1; clear_rec(); ev_sys(AU_K_BOOT, NULL);
+    CHECK_EQ_INT(count_res(1, "err:refused"), 1);
+}
+
 int main(void)
 {
     set_tz("UTC0");
@@ -451,5 +474,6 @@ int main(void)
     RUN(t_every);
     RUN(t_status_counts);
     RUN(t_ir_device_dispatch);
+    RUN(t_ir_state_condition);
     return finish("test_eval");
 }
