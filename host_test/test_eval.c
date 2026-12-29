@@ -396,6 +396,19 @@ TEST(t_status_counts)
     g_epoch = 0;
 }
 
+
+TEST(t_ir_device_dispatch)
+{
+    LOAD(R("{\"id\":1,\"when\":[{\"t\":\"boot\"}],\"do\":[{\"a\":\"ir\",\"dev\":32,\"set\":{\"mode\":\"cool\",\"temp\":23}},"
+           "{\"a\":\"ir\",\"dev\":31,\"k\":\"power\"}]}"));
+    clear_rec();
+    ev_sys(AU_K_BOOT, NULL);
+    const rec_t *r = nth("ir_cmd", 0);
+    CHECK(r && !strcmp(r->a, "set") && !strcmp(r->b, "{\"mode\":\"cool\",\"temp\":23,\"dev\":32}"));
+    r = nth("ir_cmd", 1);
+    CHECK(r && !strcmp(r->a, "press") && !strcmp(r->b, "{\"k\":\"power\",\"dev\":31}"));
+}
+
 int main(void)
 {
     set_tz("UTC0");
@@ -420,5 +433,6 @@ int main(void)
     RUN(t_for);
     RUN(t_every);
     RUN(t_status_counts);
+    RUN(t_ir_device_dispatch);
     return finish("test_eval");
 }

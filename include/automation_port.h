@@ -26,7 +26,7 @@ typedef struct au_port {
     // ble: scaled value (raw / 10^dec) of mac/prop/inst, age_s since last advert
     bool (*ble_get)(uint64_t mac, uint8_t prop, uint8_t inst, float *val, uint32_t *age_s);
     int (*ble_cmd)(const char *name, const char *json, int len);
-    int (*ir_cmd)(const char *name, const char *json, int len);   // name = "send" or a preset name
+    int (*ir_cmd)(const char *name, const char *json, int len);   // name = "send", a preset name, or "press" / "set" (IR virtual device, json has "dev")
 
     int (*mqtt_pub)(const char *topic, const char *payload, int qos, bool retain); // topic already absolute; glue refuses
                                                                                    // <topic>/cmd/# and when disconnected

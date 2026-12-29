@@ -204,7 +204,11 @@ static int act(au_rule_t *r, const au_node_t *n)
     }
     case A_IR:
         if (!P->ir_cmd) return E_UNSUP;
-        rc = n->s1 ? P->ir_cmd(AU_P(n->s1), NULL, 0) : P->ir_cmd("send", AU_P(n->s2), (int)strlen(AU_P(n->s2)));
+        if (n->b1) {   // virtual device: "press" / "set" with the JSON built at load (templates allowed in set values)
+            const char *j = tpl(AU_P(n->s2), &r->ev);
+            rc = P->ir_cmd(AU_P(n->s1), j, (int)strlen(j));
+        }
+        else rc = n->s1 ? P->ir_cmd(AU_P(n->s1), NULL, 0) : P->ir_cmd("send", AU_P(n->s2), (int)strlen(AU_P(n->s2)));
         break;
     case A_BLE:
         if (!P->ble_cmd) return E_UNSUP;

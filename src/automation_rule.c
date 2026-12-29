@@ -379,6 +379,47 @@ static int pcond(pc_t *c, const cJSON *o, int x, int depth)
     return 1;
 }
 
+// IR virtual device: {"dev":32,"k":"power"} -> press, {"dev":32,"set":{..}} -> set. b1 = 1 press / 2 set, s1 = command
+// name, s2 = the JSON of the IR command (with "dev"). Values of `set` are checked by the IR component when sent.
+static int girdev(pc_t *c, const cJSON *o, au_node_t *n)
+{
+    static const char *const fld[] = {"on", "mode", "temp", "fan", "swing", "speed", "osc", NULL};
+    int32_t id;
+    if (item(o, "preset") || item(o, "code")) return fail(c, AU_E_FIELD, "dev", "dev excludes preset/code");
+    if (!gint(c, o, "dev", 1, 65535, REQ, &id)) return 0;
+    const cJSON *k = item(o, "k"), *st = item(o, "set");
+    if (!k == !st) return fail(c, AU_E_FIELD, "k", "k or set needed");
+    cJSON *j = NULL;
+    if (k) {
+        if (!cJSON_IsString(k)) return fail(c, AU_E_TYPE, "k", "string expected");
+        size_t l = strlen(k->valuestring);
+        if (!l || l > 16 || strspn(k->valuestring, "abcdefghijklmnopqrstuvwxyz0123456789_") != l)
+            return fail(c, AU_E_FIELD, "k", "1-16 of a-z 0-9 _");
+        j = cJSON_CreateObject();
+        if (j && !cJSON_AddStringToObject(j, "k", k->valuestring)) { cJSON_Delete(j); j = NULL; }
+    } else {
+        if (!cJSON_IsObject(st)) return fail(c, AU_E_TYPE, "set", "object expected");
+        if (!st->child) return fail(c, AU_E_FIELD, "set", "empty");
+        for (const cJSON *i = st->child; i; i = i->next) {
+            int ok = 0;
+            for (int f = 0; fld[f] && !ok; f++) ok = !strcmp(i->string, fld[f]);
+            if (!ok) return fail(c, AU_E_FIELD, "set", "unknown field");
+            if (!cJSON_IsString(i) && !cJSON_IsNumber(i) && !cJSON_IsBool(i)) return fail(c, AU_E_TYPE, "set", "plain value expected");
+        }
+        j = cJSON_Duplicate(st, 1);
+    }
+    if (!j || !cJSON_AddNumberToObject(j, "dev", id)) { cJSON_Delete(j); return fail(c, AU_E_NOMEM, "dev", "no memory"); }
+    char *s = cJSON_PrintUnformatted(j);
+    cJSON_Delete(j);
+    if (!s) return fail(c, AU_E_NOMEM, "dev", "no memory");
+    int r = strlen(s) > c->l->payload ? fail(c, AU_E_LIMIT, k ? "k" : "set", "too long") : pstr(c, s, &n->s2);
+    cJSON_free(s);
+    if (!r) return 0;
+    n->b1 = k ? 1 : 2;
+    n->dev = (uint64_t)id;
+    return pstr(c, k ? "press" : "set", &n->s1);
+}
+
 static int pact(pc_t *c, const cJSON *o, int x)
 {
     int t = gtag(c, o, "a", s_at, s_ab);
@@ -390,6 +431,10 @@ static int pact(pc_t *c, const cJSON *o, int x)
         if (!gdev(c, o, 1, n) || !gu8(c, o, "ep", 0, 255, 0, &n->b2) || !gobj(c, o, "set", 1, &c->nd[x].s2)) return 0;
         break;
     case A_IR:
+        if (item(o, "dev")) {
+            if (!girdev(c, o, n)) return 0;
+            break;
+        }
         if (!gstr(c, o, "preset", 23, 0, &n->s1, AU_E_FIELD)) return 0;
         if (!n->s1 && !gobj(c, o, "code", 1, &c->nd[x].s2)) return 0;
         break;

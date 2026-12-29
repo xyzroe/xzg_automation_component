@@ -38,7 +38,7 @@ Rule format, block list and limits: [SCHEMA.md](SCHEMA.md). Full example: [schem
 dependencies:
   xyzroe/xzg_automation_component:
     git: https://github.com/xyzroe/xzg_automation_component.git
-    version: v0.1.0
+    version: v0.2.0
 ```
 
 ```c

@@ -8,7 +8,7 @@
  {"id":2,"name":"Button toggles group","mode":"single",
   "when":[{"t":"zb_action","dev":"0x00124b0000000004","eq":"single"},{"t":"ir","preset":"tv_power"},{"t":"ir","proto":"NEC","code":"0x20DF10EF"}],
   "if":[{"c":"any","of":[{"c":"days","days":31},{"c":"rule_on","id":1,"on":true}]},{"c":"not","of":{"c":"var","name":"away","eq":"yes"}}],
-  "do":[{"a":"zb","dev":"group_5","ep":1,"set":{"state":"TOGGLE"}},{"a":"ir","preset":"soundbar_on"},{"a":"var","name":"presses","add":1}],
+  "do":[{"a":"zb","dev":"group_5","ep":1,"set":{"state":"TOGGLE"}},{"a":"ir","preset":"soundbar_on"},{"a":"ir","dev":32,"set":{"mode":"cool","temp":23,"fan":"auto"}},{"a":"ir","dev":31,"k":"vol_up"},{"a":"var","name":"presses","add":1}],
   "else":[{"a":"log","text":"ignored press {{val}} from {{dev}}"}]},
  {"id":3,"name":"Fridge temp alarm","mode":"queued",
   "when":[{"t":"ble","mac":"a4:c1:38:00:00:01","prop":1,"inst":1,"cross":8,"dir":"up","for":300},
