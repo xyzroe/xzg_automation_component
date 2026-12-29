@@ -320,7 +320,14 @@ static void steps(au_rule_t *r, int depth)
             return;
         }
         if (!au_cap_take(now())) {   // over the global cap: the action is skipped, say so once per run
-            if (!r->err) { r->err = E_LIMIT; if (P->log) P->log(r->id, "action cap 20/s: actions skipped"); }
+            if (!r->err) {
+                r->err = E_LIMIT;
+                if (P->log) {
+                    au_tune_t tu; au_engine_tune_get(&tu);
+                    char m[48]; snprintf(m, sizeof m, "action cap %u/s: actions skipped", (unsigned)tu.cap_s);
+                    P->log(r->id, m);
+                }
+            }
             continue;
         }
         int e = act(r, n);

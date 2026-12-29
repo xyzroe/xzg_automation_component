@@ -152,6 +152,7 @@ TEST(t_tune_cap)
     advance(2000); clear_rec();
     ev_sys(AU_K_BOOT, NULL); advance(300);
     CHECK_EQ_INT(count("zb_set"), 5);
+    CHECK(has_log(1, "action cap 5/s"));            // the log names the value in use
     au_engine_tune(NULL);
 }
 
