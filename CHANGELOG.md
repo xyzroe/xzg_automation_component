@@ -5,6 +5,8 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-30
+
 ### Added
 
 - Triggers `button` (`press` click / double / long), `temp` (board or 1-Wire, `gt`/`lt` with hysteresis and `for`) and
