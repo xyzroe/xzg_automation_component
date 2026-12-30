@@ -33,12 +33,13 @@ bool au_rate_block(au_rule_t *r, uint32_t now)
     r->off_until = (now + (uint32_t)s_tune.rate_off_s * 1000u) | 1;
     r->rate_n = 0;
     strcpy(r->res, "rate");
+    r->tr_t = r->tr_c = AU_TRACE_NONE;   // no run: no trace
     if (au_port->log) {
         char m[40];
         snprintf(m, sizeof m, "rate limit, off %u s", (unsigned)s_tune.rate_off_s);
         au_port->log(r->id, m);
     }
-    if (au_port->state) au_port->state(r->id, r->res);
+    if (au_port->state) au_port->state(r->id, r->res, r->tr_t, r->tr_c);
     return true;
 }
 

@@ -67,6 +67,9 @@ Each line gives the JSON tag, its meaning, and the source API verified at the pi
 | `mqtt_conn` | `state`: `up`/`down` | MQTT_EVENT_CONNECTED/DISCONNECTED in `main/mqtt.c` |
 | `heap` | `lt` (bytes) | 10 s sample with hysteresis 4 KB |
 | `rule` | `id` | another rule finished (simple chaining, depth-limited, see §7) |
+| `button` | `press`: `click` (default) / `double` / `long` | device button released (since 0.5.0, `AU_BLK_HW`); glue posts `AU_K_BUTTON` |
+| `temp` | `src`: `board` (default) / `1w`, one of `gt` / `lt` (°C), `hyst` (0.1-10, default 1), optional `for` | board or 1-Wire temperature sample (since 0.5.0, `AU_BLK_HW`); crossing with hysteresis |
+| `link` | `to`: `eth` / `wifi` | primary network interface changed (since 0.5.0, no block bit); glue posts `AU_K_LINK` |
 
 ### 5.2 Conditions (`if[].c`)
 
@@ -81,6 +84,7 @@ Each line gives the JSON tag, its meaning, and the source API verified at the pi
 | `rule_on` | `id`, `on` | engine |
 | `mqtt_up` | bool | mqtt connected flag |
 | `ir` | `dev` (IR virtual device id), `key` (`on` `mode` `temp` `fan` `swing` air conditioner; `on` `speed` `osc` fan) + comparator | `ir_get(dev, key)`: ASSUMED state = the last command sent (no feedback from the appliance; presses on the original remote count only while the IR receiver listens continuously). Condition only, no state trigger; `chg`/`cross` refused |
+| `temp` | `src` `board` / `1w`, one of `gt` `lt` `ge` `le` (°C) | `temp_get(src)` (since 0.5.0, `AU_BLK_HW`); false when there is no sensor |
 | `any` | array of ≤ 4 simple conditions (OR) | engine |
 | `not` | one condition | engine |
 | `for` | on a trigger: `"for":60` = the value stays true for N seconds | a timer re-checks with the getter; cancelled by an opposite event |
@@ -99,6 +103,9 @@ Each line gives the JSON tag, its meaning, and the source API verified at the pi
 | `rule` | `id`, `on` (true/false/`toggle`) | engine |
 | `log` | `text` (template) | log ring + SSE `au_log` + `ESP_LOGI` |
 | `restart` | none | `esp_restart()` after 3 s; **at most 1 per hour**, never within 10 min of boot; counts as a planned restart (not a crash) |
+| `led` | `led`: `all` (default) / `pwr` / `mode`, `on`: true / false / `toggle` | `led(which, on)` (since 0.5.0, `AU_BLK_HW`): runtime only, nothing saved; no such LED -> `err:refused` |
+| `night` | `on` bool (required) | `night(on)` (since 0.5.0, `AU_BLK_HW`): night mode now; the configured schedule is not changed |
+| `mqtt_reconnect` | none | `mqtt_reconnect()` (since 0.5.0, `AU_BLK_MQTT`); glue allows at most 1 per 60 s |
 
 Excluded from v1:
 - HTTP/webhook, GPIO, BSL, firmware install, network settings, permit join;
@@ -157,6 +164,11 @@ Error codes: `json`, `version`, `limit`, `field`, `type`, `dup_id`, `unknown_blo
 - **`var`** action: `name` (<= 11 chars, `[A-Za-z0-9_]`), exactly one of `set` (literal or template string) / `add` (number). Unknown variable reads as absent; at most `AU_VARS` (8) distinct names per set, else `limit`.
 - **`rule`** action: `id`, `on` = `true`/`false`/`"toggle"`. **`rule`** trigger: `id` (another rule finished its actions, ok result); chaining depth <= 2.
 - **`rule_on`** condition: `id`, `on` (bool, default true). **`mqtt_up`** condition: `up` bool (default true). **`zb_online`** condition: `dev`, `online` bool (default true); the engine keeps an 8-entry availability cache filled from `AU_K_ONLINE/OFFLINE/JOINED/LEFT` events (device not in the cache: `zb_get(dev, "")`, the glue's availability answer, see `automation_port.h`: online iff found and age < 3600 s; the glue reports age 0 online / UINT32_MAX offline).
+- **`button`** trigger (0.5.0): `press` `click` | `double` | `long` (default `click`). Event `AU_K_BUTTON`, `val` = the press name (plain or JSON-quoted text). In XZG `long` = release after 1-3 s; the 3 s / 5 s / boot holds keep their built-in meaning. `au_button_presses(set)` tells the glue which presses are used (it delays the built-in single click only when `double` is).
+- **`temp`** trigger (0.5.0): `src` `board` | `1w` (default `board`), exactly one of `gt` / `lt` (°C, -100..200), `hyst` 0.1-10 (default 1.0, stored in 0.1 °C), optional `for` 1-86400 s. Event `AU_K_TEMP`, `ep` 0 board / 1 1-Wire, `val` `"%.1f"`. Fires when the value goes past the threshold (also on the first sample past it); no repeat while it stays past; re-arms only after the value is back to `gt - hyst` (or `lt + hyst`). With `for` the value must stay past the threshold for N s (a sample back under the threshold cancels; at expiry `temp_get` re-reads the value when the port has it, no sensor = no fire).
+- **`temp`** condition (0.5.0): `src`, one of `gt` `lt` `ge` `le`. `temp_get` false (no sensor) or missing port member = false.
+- **`link`** trigger (0.5.0): `to` `eth` | `wifi` (required). Event `AU_K_LINK`, `val` = the new primary interface.
+- **`led`** action (0.5.0): `led` `all` | `pwr` | `mode` (default `all`), `on` true | false | `"toggle"` (required) -> `led(0/1/2, 0/1/2)`. **`night`**: `on` bool (required). **`mqtt_reconnect`**: no fields.
 - **`any`**: `of` = array of 1-4 conditions (no nested `any`); **`not`**: `of` = one condition object.
 - **`log`** action: `text` template <= 96 bytes. **`wait`**: `s` 1-86400. **`radio_reset`**: `uart` 1-2. **`restart`**: no fields.
 - Unknown keys inside a block: ignored (forward compatibility). Unknown `t`/`c`/`a` tag: `unknown_block`. Blocks whose AU_BLK_* bit is clear: `unsupported`.
@@ -172,8 +184,9 @@ Error codes: `json`, `version`, `limit`, `field`, `type`, `dup_id`, `unknown_blo
 | AU_BLK_RADIO | `radio` | `radio` trigger, `radio_reset` action |
 | AU_BLK_MQTT | `mqtt` | `mqtt` trigger/action, `mqtt_conn` trigger, `mqtt_up` condition |
 | AU_BLK_SYS | `sys` | `restart` action |
+| AU_BLK_HW | `hw` | `button`, `temp` triggers; `temp` condition; `led`, `night` actions (since 0.5.0) |
 
-Always available (no bit): `time`, `every`, `boot`, `net`, `heap`, `rule` triggers; `time`, `days`, `var`, `rule_on`, `any`, `not` conditions; `wait`, `var`, `rule`, `log` actions. In v1 every build sets all bits except `AU_BLK_ZB` in `-minimal`.
+Always available (no bit): `time`, `every`, `boot`, `net`, `heap`, `rule`, `link` triggers; `time`, `days`, `var`, `rule_on`, `any`, `not` conditions; `wait`, `var`, `rule`, `log` actions. In v1 every build sets all bits except `AU_BLK_ZB` in `-minimal`.
 
 ### C3. Event record mapping (producer -> `au_event_t`)
 | Source | src / kind | fields |
@@ -187,6 +200,9 @@ Always available (no bit): `time`, `every`, `boot`, `net`, `heap`, `rule` trigge
 | radio tap | RADIO / RADIO_INFO or RADIO_FW | ep = uart 1-2 |
 | mqtt rx | MQTT / MQTT_MSG | ep = filter index of `au_mqtt_filters()`, key = topic tail, val = payload head or extracted field |
 | system | SYS / BOOT, NET_UP, NET_DOWN, MQTT_UP, MQTT_DOWN, HEAP | HEAP: val = free bytes decimal |
+| button (0.5.0) | SYS / BUTTON | val = `click` / `double` / `long` |
+| temperature (0.5.0) | SYS / TEMP | ep = 0 board / 1 1-Wire, val = `%.1f` °C (glue: every 10 s, only on a change >= 0.1 °C) |
+| primary interface (0.5.0) | SYS / LINK | val = `eth` / `wifi` |
 `key_h = au_hash(key)`. `flags |= AU_F_ORIGIN_AUTO` when the glue's loop-guard cache matches; such events never trigger the rule that caused them (the engine records the last rule that did a `zb` set per device, last 8 devices; the flag just says "ours"). Other rules do see such an event: "turn the lamp off 2 min after a rule turned it on" works.
 Subscription mask: bit `1u << kind`. The glue copies mask, device list and mqtt filters at swap time; producers never touch an `au_set_t`.
 
@@ -200,3 +216,14 @@ Subscription mask: bit `1u << kind`. The glue copies mask, device list and mqtt 
 - Answers: success `200 {"ok":true}`; validation `400 {"err":"<code>","path":"..","msg":".."}`; missing/invalid `X-XZG` or Origin mismatch `403 {"err":"forbidden"}`; unknown rule id in `/run`, `/rule` `404 {"err":"field","path":"id"}`; engine off/safe/paused `409 {"err":"off"}`; file write failure `500 {"err":"persist"}`. Body > limits.file: `400 {"err":"limit","path":""}`.
 - `GET /api/automation/rules` and `/log`: `Content-Type: application/json` / `text/plain`.
 - `POST /api/automation/rules` with an invalid file leaves the saved file and running set untouched.
+
+### C6. Trace and condition check (0.5.0)
+- Each rule keeps the trace of its last result (no RAM growth: two bytes that were padding): `tt` = index of the trigger in
+  `when` that started the run (a `rule` trigger of a chained run counts; absent for a manual `run`), `tc` = index of the first
+  false top-level condition in `if` (absent when all held, or when the conditions were skipped). A rate-limited fire clears both.
+  For `any` / `not` the index is the top-level block; nested detail comes from the check below.
+- `au_engine_status_json()` adds `"tt":i` / `"tc":j` per rule only when set; port `state(rule, res, tt, tc)` gets the same
+  numbers (`AU_TRACE_NONE` = 0xFF). This changed the port signature (0.5.0, breaking for the glue).
+- `au_engine_check(id, out, n)`: evaluates the conditions of one rule now, runs nothing. JSON array, one element per top-level
+  condition `{"i":0,"ok":true,"v":"21.5"}`; `v` = the value read (zb / ble / ir / var / temp), JSON-escaped text cut to 15
+  chars, absent when none; `any` / `not` add `"of":[...]`. Returns the length, -1 = no rule, -2 = buffer too small.

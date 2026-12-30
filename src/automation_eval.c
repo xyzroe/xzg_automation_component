@@ -151,6 +151,44 @@ static void av_update(const au_event_t *e)
 
 /* ---------------------------------------------------------------- conditions */
 
+static bool cond(const au_node_t *n);
+
+// v (may be NULL): the value read, as JSON literal text, for au_engine_check
+static bool condv(const au_node_t *n, char *v, size_t vn)
+{
+    char b[32];
+    uint32_t age = 0;
+    bool ok;
+    b[0] = 0;
+    switch (n->tag) {
+    case C_ZB: ok = P->zb_get && P->zb_get(n->dev, AU_P(n->s1), b, sizeof b, &age) && cmp_hold(n, b); break;
+    case C_BLE: {
+        float x;
+        ok = P->ble_get && P->ble_get(n->dev, n->prop, n->inst, &x, &age);
+        if (ok) snprintf(b, sizeof b, "%g", (double)x);
+        ok = ok && !(n->n2 && age > (uint32_t)n->n2) && cmp_hold(n, b);
+        break;
+    }
+    case C_VAR: {
+        int i = var_find(AU_P(n->s1));
+        if (i >= 0) snprintf(b, sizeof b, "%s", s_var[i].val);
+        ok = i >= 0 && cmp_hold(n, s_var[i].val);
+        break;
+    }
+    case C_IR: ok = P->ir_get && P->ir_get((uint16_t)n->n, AU_P(n->s1), b, sizeof b) && cmp_hold(n, b); break;
+    case C_TEMP: {
+        float x;
+        ok = P->temp_get && P->temp_get(n->b1, &x);
+        if (ok) snprintf(b, sizeof b, "%.1f", (double)x);
+        ok = ok && cmp_hold(n, b);
+        break;
+    }
+    default: return cond(n);
+    }
+    if (v && vn) snprintf(v, vn, "%s", b);
+    return ok;
+}
+
 static bool cond(const au_node_t *n)
 {
     char b[32];
@@ -181,6 +219,7 @@ static bool cond(const au_node_t *n)
     }
     case C_MQTTUP: return (P->mqtt_up && P->mqtt_up()) == n->b1;
     case C_IR: return P->ir_get && P->ir_get((uint16_t)n->n, AU_P(n->s1), b, sizeof b) && cmp_hold(n, b);
+    case C_TEMP: return condv(n, NULL, 0);
     case C_ANY:
         for (int i = 0; i < n->b1; i++)
             if (cond(&S->nd[n->n + i])) return true;
@@ -267,6 +306,18 @@ static int act(au_rule_t *r, const au_node_t *n)
         if (!P->restart) return E_UNSUP;
         rc = P->restart();
         break;
+    case A_LED:
+        if (!P->led) return E_UNSUP;
+        rc = P->led(n->b1, n->b2);
+        break;
+    case A_NIGHT:
+        if (!P->night) return E_UNSUP;
+        rc = P->night(n->b2);
+        break;
+    case A_MQTTRC:
+        if (!P->mqtt_reconnect) return E_UNSUP;
+        rc = P->mqtt_reconnect();
+        break;
     default: return E_UNSUP;
     }
     return rc < 0 ? E_REFUSED : E_NONE;
@@ -274,13 +325,13 @@ static int act(au_rule_t *r, const au_node_t *n)
 
 /* ---------------------------------------------------------------- run state machine */
 
-static void start(au_rule_t *r, const au_event_t *e, int depth, bool force);
+static void start(au_rule_t *r, const au_event_t *e, int depth, bool force, uint8_t tt);
 
 static void finish(au_rule_t *r, const char *res, int depth)
 {
     snprintf(r->res, sizeof r->res, "%s", res);
     r->run = 0;
-    if (P->state) P->state(r->id, r->res);
+    if (P->state) P->state(r->id, r->res, r->tr_t, r->tr_c);
     if (!strcmp(res, "ok") && depth < AU_CHAIN_MAX) {
         au_event_t ce;
         memset(&ce, 0, sizeof ce);
@@ -295,7 +346,7 @@ static void finish(au_rule_t *r, const char *res, int depth)
                 const au_node_t *t = &S->nd[q->t0 + j];
                 if (t->tag == T_RULE && t->b1 == r->id && q != r && q->on && !au_rate_block(q, ce.t)) {
                     if (q->run && q->mode == M_SINGLE) break;
-                    start(q, &ce, depth + 1, false);
+                    start(q, &ce, depth + 1, false, (uint8_t)j);
                     break;
                 }
             }
@@ -304,7 +355,9 @@ static void finish(au_rule_t *r, const char *res, int depth)
     if (r->pend && !r->run && r->pslot != 0xFF) {
         au_event_t e = S->pev[r->pslot];   // oldest first; the second one moves up
         if (--r->pend) S->pev[r->pslot] = S->pev[r->pslot + 1];
-        start(r, &e, 0, false);
+        uint8_t tt = (uint8_t)(e.flags >> 5);   // trigger index + 1 kept in the free flag bits of the queued copy
+        e.flags &= 0x1F;
+        start(r, &e, 0, false, tt ? (uint8_t)(tt - 1) : AU_TRACE_NONE);
     }
 }
 
@@ -339,13 +392,17 @@ static void steps(au_rule_t *r, int depth)
     if (r->run) finish(r, r->err ? s_ename[r->err] : "ok", depth);
 }
 
-static void start(au_rule_t *r, const au_event_t *e, int depth, bool force)
+static void start(au_rule_t *r, const au_event_t *e, int depth, bool force, uint8_t tt)
 {
     uint32_t ep = 0;
     struct tm lt;
     if (r->run) {
         if (!force && r->mode == M_QUEUED) {
-            if (r->pend < 2 && r->pslot != 0xFF) S->pev[r->pslot + r->pend++] = *e;   // a third pending event is dropped
+            if (r->pend < 2 && r->pslot != 0xFF) {   // a third pending event is dropped
+                au_event_t *q = &S->pev[r->pslot + r->pend++];
+                *q = *e;
+                q->flags = (uint8_t)((q->flags & 0x1F) | (tt < 7 ? (tt + 1) << 5 : 0));
+            }
             return;
         }
         if (!force && r->mode == M_SINGLE) return;
@@ -356,9 +413,12 @@ static void start(au_rule_t *r, const au_event_t *e, int depth, bool force)
     r->step = 0;
     r->err = 0;
     r->run = 1;
+    r->tr_t = tt;
+    r->tr_c = AU_TRACE_NONE;
     if (!force) {
         bool ok = true;
-        for (int i = 0; ok && i < r->nc; i++) ok = cond(&S->nd[r->c0 + i]);
+        for (int i = 0; ok && i < r->nc; i++)
+            if (!(ok = cond(&S->nd[r->c0 + i]))) r->tr_c = (uint8_t)i;
         if (!ok) {
             if (!r->ne) { r->run = 0; finish(r, "cond", AU_CHAIN_MAX); return; }
             r->run = 2;
@@ -369,10 +429,10 @@ static void start(au_rule_t *r, const au_event_t *e, int depth, bool force)
     steps(r, depth);
 }
 
-static void fire(au_rule_t *r, const au_event_t *e)
+static void fire(au_rule_t *r, const au_event_t *e, int tt)
 {
     if (!r->on || au_rate_block(r, now())) return;
-    start(r, e, 0, false);
+    start(r, e, 0, false, (uint8_t)tt);
 }
 
 /* ---------------------------------------------------------------- triggers */
@@ -439,6 +499,32 @@ static bool hit(const au_rule_t *r, au_node_t *n, const au_event_t *e)
     case T_BOOT: return e->kind == AU_K_BOOT;
     case T_NET: return e->kind == AU_K_NET_UP + n->b1;
     case T_MQTTC: return e->kind == AU_K_MQTT_UP + n->b1;
+    case T_BUTTON: {
+        static const char *const pr[] = {"click", "double", "long"};
+        char b[12];
+        return e->kind == AU_K_BUTTON && !strcmp(unq(e->val, b, sizeof b), pr[n->b1 % 3]);
+    }
+    case T_LINK: {
+        char b[8];
+        return e->kind == AU_K_LINK && !strcmp(unq(e->val, b, sizeof b), n->b1 ? "wifi" : "eth");
+    }
+    case T_TEMP: {
+        float x, h = (float)n->n / 10.0f;
+        if (e->kind != AU_K_TEMP || e->ep != n->b1 || !num(e->val, &x)) return false;
+        bool over = n->cmp == CM_GT ? x > n->f : x < n->f;
+        if (!over) {
+            n->flag &= (uint8_t)~NF_ARM;   // back under the threshold cancels `for`
+            if (n->cmp == CM_GT ? x <= n->f - h : x >= n->f + h) n->flag &= (uint8_t)~NF_HELD;   // re-armed
+            return false;
+        }
+        if (n->flag & NF_HELD) return false;   // still past the threshold since the last fire
+        if (n->n2) {
+            if (!(n->flag & NF_ARM)) { n->flag |= NF_ARM; n->rt = now() + (uint32_t)n->n2 * 1000u; }
+            return false;
+        }
+        n->flag |= NF_HELD;
+        return true;
+    }
     case T_HEAP: {
         long v;
         if (e->kind != AU_K_HEAP) return false;
@@ -465,6 +551,8 @@ void au_engine_swap(au_set_t *s)
             s->r[i].runs = o->runs;
             s->r[i].last = o->last;
             memcpy(s->r[i].res, o->res, sizeof o->res);
+            s->r[i].tr_t = o->tr_t;
+            s->r[i].tr_c = o->tr_c;
         }
     }
     for (int i = 0; s && i < s->nn; i++)
@@ -482,7 +570,7 @@ void au_engine_event(const au_event_t *e)
         au_rule_t *r = &S->r[i];
         if (!r->on) continue;
         for (int j = 0; j < r->nt; j++)
-            if (hit(r, &S->nd[r->t0 + j], e)) { fire(r, e); break; }
+            if (hit(r, &S->nd[r->t0 + j], e)) { fire(r, e, j); break; }
     }
 }
 
@@ -518,7 +606,18 @@ uint32_t au_engine_tick(uint32_t t)
                 if (!due(t, n->rt)) { if (n->rt - t < next) next = n->rt - t; continue; }
                 n->flag &= (uint8_t)~NF_ARM;
                 e.dev = n->dev;
-                if (n->tag == T_ZB) {
+                if (n->tag == T_TEMP) {   // still past the threshold (events cancel it otherwise); re-read when possible
+                    float v;
+                    e.src = AU_SRC_SYS;
+                    e.kind = AU_K_TEMP;
+                    e.ep = n->b1;
+                    go = true;
+                    if (P->temp_get) {
+                        go = P->temp_get(n->b1, &v) && (n->cmp == CM_GT ? v > n->f : v < n->f);
+                        snprintf(e.val, sizeof e.val, "%.1f", (double)v);
+                    }
+                    if (go) n->flag |= NF_HELD;
+                } else if (n->tag == T_ZB) {
                     e.src = AU_SRC_ZB;
                     e.kind = AU_K_VALUE;
                     snprintf(e.key, sizeof e.key, "%s", AU_P(n->s1));
@@ -536,7 +635,7 @@ uint32_t au_engine_tick(uint32_t t)
                     if (go) { snprintf(e.val, sizeof e.val, "%g", (double)v); go = cmp_hold(n, e.val); }
                 }
             }
-            if (go && r->on) { fire(r, &e); break; }
+            if (go && r->on) { fire(r, &e, j); break; }
         }
     }
     return next ? next : 1;
@@ -550,7 +649,7 @@ bool au_engine_run(uint8_t id)
     memset(&e, 0, sizeof e);
     e.src = AU_SRC_SYS;
     e.t = now();
-    start(r, &e, 0, true);
+    start(r, &e, 0, true, AU_TRACE_NONE);
     return true;
 }
 
@@ -574,16 +673,19 @@ size_t au_engine_status_json(char *out, size_t n)
     out[0] = '[';
     for (int i = 0; S && i < S->nr; i++) {
         const au_rule_t *r = &S->r[i];
-        char el[128], nm[52];
+        char el[150], nm[52], tr[20] = "";
         size_t k = 0;
         for (const char *p = AU_P(r->name); *p && k + 3 < sizeof nm; p++) {
             if (*p == '"' || *p == '\\') nm[k++] = '\\';
             nm[k++] = (unsigned char)*p < 0x20 ? ' ' : *p;
         }
         nm[k] = 0;
-        int l = snprintf(el, sizeof el, "%s{\"id\":%u,\"name\":\"%s\",\"on\":%s,\"runs\":%lu,\"last\":%lu,\"res\":\"%s\"}",
+        if (r->res[0] && r->tr_t != AU_TRACE_NONE) snprintf(tr, sizeof tr, ",\"tt\":%u", r->tr_t);
+        if (r->res[0] && r->tr_c != AU_TRACE_NONE)
+            snprintf(tr + strlen(tr), sizeof tr - strlen(tr), ",\"tc\":%u", r->tr_c);
+        int l = snprintf(el, sizeof el, "%s{\"id\":%u,\"name\":\"%s\",\"on\":%s,\"runs\":%lu,\"last\":%lu,\"res\":\"%s\"%s}",
                          i ? "," : "", r->id, nm, r->on ? "true" : "false", (unsigned long)r->runs,
-                         (unsigned long)r->last, r->res);
+                         (unsigned long)r->last, r->res, tr);
         if (l < 0 || o + (size_t)l + 2 > n) break;
         memcpy(out + o, el, (size_t)l);
         o += (size_t)l;
@@ -591,4 +693,58 @@ size_t au_engine_status_json(char *out, size_t n)
     out[o++] = ']';
     out[o] = 0;
     return o;
+}
+
+/* ---------------------------------------------------------------- condition check (dry run) */
+
+typedef struct { char *o; size_t n, l; bool full; } jb_t;
+
+static void jput(jb_t *b, const char *t)
+{
+    size_t k = strlen(t);
+    if (b->full || b->l + k + 1 > b->n) { b->full = true; return; }
+    memcpy(b->o + b->l, t, k + 1);
+    b->l += k;
+}
+
+static void jcheck(jb_t *b, uint16_t first, int cnt)
+{
+    jput(b, "[");
+    for (int i = 0; i < cnt; i++) {
+        const au_node_t *n = &S->nd[first + i];
+        char v[32], el[64];
+        v[0] = 0;
+        bool ok = condv(n, v, sizeof v);
+        snprintf(el, sizeof el, "%s{\"i\":%d,\"ok\":%s", i ? "," : "", i, ok ? "true" : "false");
+        jput(b, el);
+        if (v[0]) {   // JSON-escaped text of the literal, at most 15 chars
+            char e[40];
+            size_t k = 0;
+            for (const char *p = v; *p && p - v < 15; p++) {
+                if (*p == '"' || *p == '\\') e[k++] = '\\';
+                e[k++] = (unsigned char)*p < 0x20 ? ' ' : *p;
+            }
+            e[k] = 0;
+            jput(b, ",\"v\":\"");
+            jput(b, e);
+            jput(b, "\"");
+        }
+        if (n->tag == C_ANY || n->tag == C_NOT) {
+            jput(b, ",\"of\":");
+            jcheck(b, (uint16_t)n->n, n->tag == C_ANY ? n->b1 : 1);
+        }
+        jput(b, "}");
+    }
+    jput(b, "]");
+}
+
+int au_engine_check(uint8_t id, char *out, size_t n)
+{
+    au_rule_t *r = rule_by_id(id);
+    if (!r) return -1;
+    jb_t b = {out, n, 0, !out || !n};
+    if (out && n) out[0] = 0;
+    jcheck(&b, r->c0, r->nc);
+    if (b.full) { if (out && n) out[0] = 0; return -2; }
+    return (int)b.l;
 }

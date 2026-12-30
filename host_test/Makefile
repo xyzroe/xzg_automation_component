@@ -23,11 +23,12 @@ CC      ?= cc
 SAN     := -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer
 CFLAGS  += -std=gnu11 -g -O1 -Wall -Wextra -Wno-unused-function -Wno-missing-field-initializers $(SAN) \
            -I$(ENGINE_DIR)/include -I$(ENGINE_DIR)/src -I$(CJSON) \
-           -DEXAMPLE_JSON='"$(COMP)/schema/example.json"'
+           -DEXAMPLE_JSON='"$(COMP)/schema/example.json"' \
+           -DFIXTURE_V042='"$(HERE)/fixtures/rules_v042.json"'
 LDFLAGS += $(SAN) -lm
 
 ENGINE_SRC := $(wildcard $(ENGINE_DIR)/src/*.c)
-TESTS      := test_parse test_eval test_limits test_time test_fuzz
+TESTS      := test_parse test_eval test_limits test_time test_hw test_fuzz
 BINS       := $(addprefix $(OUT)/,$(TESTS))
 ENV        := ASAN_OPTIONS=detect_leaks=1:abort_on_error=0 UBSAN_OPTIONS=print_stacktrace=1
 
