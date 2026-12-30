@@ -5,15 +5,14 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.5.0] - 2026-12-30
+## [0.5.0] - 2026-12-31
 
 ### Added
 
-- Triggers `button` (`press` click / double / long), `temp` (board or 1-Wire, `gt`/`lt` with hysteresis and `for`) and
-  `link` (primary interface `eth` / `wifi`); event kinds `AU_K_BUTTON`, `AU_K_TEMP`, `AU_K_LINK` appended (old numbers kept).
-- Condition `temp` (`gt`/`lt`/`ge`/`le`, false without a sensor) and actions `led`, `night`, `mqtt_reconnect`.
-- Block bit `AU_BLK_HW` (button, temp, led, night); `AU_BLK_ALL` is 0x7F now. `mqtt_reconnect` is under `AU_BLK_MQTT`.
-- Port members `temp_get`, `led`, `night`, `mqtt_reconnect`; `au_button_presses()` for the glue.
+- Gateway device `gw`: trigger `{"t":"gw","key":K,<comparator>,"for"?}` and condition `{"c":"gw","key":K,<comparator>}`,
+  keys `temp` (board), `temp2` (1-Wire), `eth`, `wlan`, `ap`, `mqtt`, `vpn`. Comparators and `for` work exactly as for a
+  Zigbee value; an absent sensor has no value (condition false). No block bit. Event kind `AU_K_GW` (key, val / old text).
+- Port member `gw_get(key, out, n)` (text, like `zb_get`); its value shows in `au_engine_check()`.
 - Trace: `"tt"` (matched trigger) and `"tc"` (first false condition) in `au_engine_status_json()`, stored in the former
   padding of the rule (size unchanged, checked by a static assert).
 - `au_engine_check()`: dry run of one rule's conditions with the values read, nested `any` / `not`.

@@ -26,8 +26,8 @@
   "when":[{"t":"time","at":"sunrise","off":30,"days":127},{"t":"every","s":3600},{"t":"boot"},{"t":"heap","lt":20000}],
   "if":[{"c":"time","from":"22:00","to":"06:00"}],
   "do":[{"a":"radio_reset","uart":1},{"a":"rule","id":2,"on":"toggle"},{"a":"wait","s":5},{"a":"restart"}]},
- {"id":6,"name":"Board too hot",
-  "when":[{"t":"temp","src":"board","gt":70,"hyst":2,"for":60},{"t":"button","press":"double"},{"t":"link","to":"wifi"}],
-  "if":[{"c":"temp","src":"1w","lt":40}],
-  "do":[{"a":"led","led":"all","on":"toggle"},{"a":"night","on":false},{"a":"mqtt_reconnect"},{"a":"log","text":"hot {{val}}"}]}
+ {"id":6,"name":"Gateway watch",
+  "when":[{"t":"gw","key":"temp","cross":70,"dir":"up","for":60},{"t":"gw","key":"eth","eq":0},{"t":"gw","key":"mqtt"}],
+  "if":[{"c":"gw","key":"temp2","lt":40},{"c":"gw","key":"vpn","eq":1}],
+  "do":[{"a":"log","text":"gateway {{key}} {{old}} -> {{val}}"}]}
 ]}

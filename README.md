@@ -22,10 +22,10 @@ libc and cJSON only. The application feeds events in and supplies the platform t
 ## ⭐ Features
 
 - Triggers: Zigbee value / action / availability / network, BLE value with crossing and hold time, IR code or preset, radio events,
-  MQTT message (with `+` / `#` and JSON field), MQTT connection, time of day, sunrise / sunset with offset, interval, boot, network, heap, device button,
-  board / 1-Wire temperature with hysteresis, primary network interface (Ethernet / Wi-Fi).
+  MQTT message (with `+` / `#` and JSON field), MQTT connection, time of day, sunrise / sunset with offset, interval, boot, network, heap, gateway device
+  (`gw`: board / 1-Wire temperature, Ethernet, Wi-Fi, AP, MQTT, VPN state; as trigger or condition, like a Zigbee value).
 - Conditions: the same sources plus time windows, weekdays, variables, rule state, temperature, `any` and `not`.
-- Actions: Zigbee set (device or group), BLE / IR commands, MQTT publish with templates, radio reset, restart, LEDs, night mode, MQTT reconnect, `wait`, variables, rule calls, log.
+- Actions: Zigbee set (device or group), BLE / IR commands, MQTT publish with templates, radio reset, restart, `wait`, variables, rule calls, log.
 - Run modes `single`, `restart`, `queued`; per-rule rate limit (default 10 runs / 10 s -> off 60 s), global cap (default 20 actions/s), both runtime settings (`au_engine_tune`), chaining depth limit.
 - Trace of the last run (matched trigger, first false condition) and a dry-run condition check (`au_engine_check`).
 - Block groups can be switched off per build (`AU_BLK_*`); Zigbee blocks are left out when built with `XZG_NO_COORDINATOR=1`.
@@ -65,7 +65,7 @@ A runnable version: [examples/basic](examples/basic).
 ## 🔌 Integration API
 
 - `include/xzg_automation.h`: compile / free, introspection (`au_subs`, `au_devs`, `au_mqtt_filters`), engine control
-  (`au_engine_init/swap/event/tick/run/enable`), status JSON with trace, `au_engine_check`, `au_button_presses`, helpers (`au_topic_match`, `au_json_field`, `au_hash`).
+  (`au_engine_init/swap/event/tick/run/enable`), status JSON with trace, `au_engine_check`, helpers (`au_topic_match`, `au_json_field`, `au_hash`).
 - `include/automation_port.h`: `au_port_t`. Every callback is called from the engine task only and must only queue work. `NULL`
   members are allowed: the block then fails with `err:unsupported` (actions) or is false (conditions).
 - The engine is not thread-safe: call it from one task. Persistence, REST, MQTT subscriptions, crash / safe-mode handling and the
