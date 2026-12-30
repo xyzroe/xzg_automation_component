@@ -37,6 +37,9 @@ typedef enum {
     AU_K_HEAP,        // sys: periodic sample (10 s), val = free internal heap bytes as decimal text; hysteresis in engine
     AU_K_TICK,        // reserved (time/every/for/wait run from au_engine_tick, not from events)
     AU_K_RULE_DONE,   // reserved: rule chaining is internal to the engine, never posted by the glue
+    AU_K_BUTTON,      // sys: device button released, val = "click" / "double" / "long" (plain or JSON-quoted text)
+    AU_K_TEMP,        // sys: temperature sample, ep = 0 board / 1 1-Wire, val = degrees C as "%.1f" text
+    AU_K_LINK,        // sys: primary network interface changed, val = "eth" / "wifi"
     AU_K__COUNT
 } au_kind_t;
 
@@ -88,7 +91,8 @@ typedef struct {
 #define AU_BLK_RADIO  (1u << 3)   // radio trigger, radio_reset action
 #define AU_BLK_MQTT   (1u << 4)   // mqtt trigger/action, mqtt_conn trigger, mqtt_up condition
 #define AU_BLK_SYS    (1u << 5)   // restart action
-#define AU_BLK_ALL    0x3Fu
+#define AU_BLK_HW     (1u << 6)   // button / temp triggers, temp condition, led / night actions   (board hardware)
+#define AU_BLK_ALL    0x7Fu
 
 /* ---------------------------------------------------------------- errors */
 
@@ -122,6 +126,11 @@ int au_devs(const au_set_t *s, uint64_t *out, int max);  // sorted unique zb/ble
                                                             // (> max means "too many": glue then disables the filter)
 typedef struct { const char *topic; const char *key; } au_mqtt_filter_t;  // key NULL = whole payload; pointers into s
 int au_mqtt_filters(const au_set_t *s, au_mqtt_filter_t *out, int max); // index = AU_K_MQTT_MSG ep
+#define AU_PRESS_CLICK  (1u << 0)
+#define AU_PRESS_DOUBLE (1u << 1)
+#define AU_PRESS_LONG   (1u << 2)
+uint8_t au_button_presses(const au_set_t *s);            // AU_PRESS_* of every button trigger in the set (0 = none);
+                                                            // the glue delays the single click only when DOUBLE is set
 
 /* ---------------------------------------------------------------- helpers (pure, any task) */
 
@@ -145,7 +154,15 @@ void au_engine_tune_get(au_tune_t *t);                   // values in use (after
 uint32_t au_engine_drops(void);                          // actions dropped by the global cap
 // JSON array body for GET /api/automation "rules": [{"id":1,"name":"..","on":true,"runs":12,"last":1735412345,"res":"ok"}]
 // res: "" never ran, "ok", "cond", "rate", "err:<code>". Returns length written (truncates at a whole element).
+// Trace of the last run, only when known: "tt" = index of the trigger in "when" that started it (absent for a manual
+// run), "tc" = index of the first false top-level condition in "if" (absent when all held or were skipped).
 size_t au_engine_status_json(char *out, size_t n);
+#define AU_TRACE_NONE 0xFF   // tt / tc value: no trigger (manual run) / no false condition
+// Evaluates the conditions of rule `id` now without running anything. Writes a JSON array, one element per top-level
+// condition: {"i":0,"ok":true,"v":"21.5"}; "v" = the value read (JSON-escaped text, <= 15 chars, absent when there is
+// none); any / not add "of":[...] with the same elements for their children. A rule without conditions gives "[]".
+// Returns the length, -1 = no such rule, -2 = out too small (out then holds "").
+int au_engine_check(uint8_t id, char *out, size_t n);
 
 #ifdef __cplusplus
 }

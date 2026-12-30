@@ -12,7 +12,10 @@ static const char *TAG = "automation_example";
 
 static uint32_t now_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 static void log_line(uint8_t rule, const char *line) { ESP_LOGI(TAG, "rule %u: %s", rule, line); }
-static void state(uint8_t rule, const char *res) { ESP_LOGI(TAG, "rule %u -> %s", rule, res); }
+static void state(uint8_t rule, const char *res, uint8_t tt, uint8_t tc)
+{
+    ESP_LOGI(TAG, "rule %u -> %s (trigger %u, false condition %u)", rule, res, tt, tc);   // 255 = none
+}
 
 static const au_port_t s_port = {.now_ms = now_ms, .log = log_line, .state = state};
 

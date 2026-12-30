@@ -39,7 +39,7 @@ TEST(t_example_compiles)
     au_set_t *s = au_compile(js, n, &L_SMALL, AU_BLK_ALL, &e);
     if (!s) fprintf(stderr, "  example: %s path=%s msg=%s\n", au_err_name(e.code), e.path, e.msg);
     CHECK(s != NULL);
-    CHECK_EQ_INT(au_rule_count(s), 5);
+    CHECK_EQ_INT(au_rule_count(s), 6);
     uint32_t m = au_subs(s);
     CHECK(m & (1u << AU_K_VALUE)); CHECK(m & (1u << AU_K_ACTION)); CHECK(m & (1u << AU_K_IR));
     CHECK(m & (1u << AU_K_RADIO_FW)); CHECK(m & (1u << AU_K_NET)); CHECK(m & (1u << AU_K_MQTT_MSG));
@@ -73,7 +73,7 @@ TEST(t_example_compiles)
     CHECK(ln > 0 && ln < sizeof out);
     cJSON *a = cJSON_Parse(out);
     CHECK(cJSON_IsArray(a));
-    CHECK_EQ_INT(cJSON_GetArraySize(a), 5);
+    CHECK_EQ_INT(cJSON_GetArraySize(a), 6);
     cJSON *r5 = cJSON_GetArrayItem(a, 4);
     CHECK_EQ_INT(cJSON_GetObjectItem(r5, "id") ? cJSON_GetObjectItem(r5, "id")->valueint : -1, 5);
     CHECK(cJSON_IsFalse(cJSON_GetObjectItem(r5, "on")));

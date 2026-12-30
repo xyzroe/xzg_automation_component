@@ -5,6 +5,21 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Triggers `button` (`press` click / double / long), `temp` (board or 1-Wire, `gt`/`lt` with hysteresis and `for`) and
+  `link` (primary interface `eth` / `wifi`); event kinds `AU_K_BUTTON`, `AU_K_TEMP`, `AU_K_LINK` appended (old numbers kept).
+- Condition `temp` (`gt`/`lt`/`ge`/`le`, false without a sensor) and actions `led`, `night`, `mqtt_reconnect`.
+- Block bit `AU_BLK_HW` (button, temp, led, night); `AU_BLK_ALL` is 0x7F now. `mqtt_reconnect` is under `AU_BLK_MQTT`.
+- Port members `temp_get`, `led`, `night`, `mqtt_reconnect`; `au_button_presses()` for the glue.
+- Trace: `"tt"` (matched trigger) and `"tc"` (first false condition) in `au_engine_status_json()`, stored in the former
+  padding of the rule (size unchanged, checked by a static assert).
+- `au_engine_check()`: dry run of one rule's conditions with the values read, nested `any` / `not`.
+
+### Changed
+
+- **Breaking (port):** `state(rule, res)` is `state(rule, res, tt, tc)` now.
+
 ## [0.4.2] - 2026-12-29
 
 ### Fixed
