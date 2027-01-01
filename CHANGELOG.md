@@ -5,6 +5,12 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.2] - 2027-01-01
+
+### Fixed
+
+- The status of a running rule carries `run` and the trigger trace (`tt`/`tc`) during the run, not only after it (#14).
+
 ## [0.5.1] - 2027-01-01
 
 ### Fixed
