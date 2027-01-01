@@ -5,6 +5,8 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.1] - 2027-01-01
+
 ### Fixed
 
 - `au_compile()` transient heap peak (#9): the rules are parsed one at a time (cJSON per value, the whole-file tree is
