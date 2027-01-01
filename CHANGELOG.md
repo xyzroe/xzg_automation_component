@@ -5,6 +5,14 @@ All notable changes to this component are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `au_compile()` transient heap peak (#9): the rules are parsed one at a time (cJSON per value, the whole-file tree is
+  never built), the string pool grows on demand up to `l->pool` and the node array grows in small steps instead of
+  doubling. 16 rules (AU_LIMITS_SMALL): peak 31.3 KB -> 13.3 KB (ESP32 terms), compiled set unchanged (6646 B,
+  byte-identical), same errors and paths. New host test `test_heap` (peak, no growth with file size, no leaks on
+  error and out-of-memory paths).
+
 ## [0.5.0] - 2026-12-31
 
 ### Added

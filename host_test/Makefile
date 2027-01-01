@@ -28,7 +28,7 @@ CFLAGS  += -std=gnu11 -g -O1 -Wall -Wextra -Wno-unused-function -Wno-missing-fie
 LDFLAGS += $(SAN) -lm
 
 ENGINE_SRC := $(wildcard $(ENGINE_DIR)/src/*.c)
-TESTS      := test_parse test_eval test_limits test_time test_hw test_fuzz
+TESTS      := test_parse test_eval test_limits test_time test_hw test_fuzz test_heap
 BINS       := $(addprefix $(OUT)/,$(TESTS))
 ENV        := ASAN_OPTIONS=detect_leaks=1:abort_on_error=0 UBSAN_OPTIONS=print_stacktrace=1
 
@@ -47,6 +47,15 @@ $(OUT)/libengine.a: $(ENGINE_SRC) $(CJSON)/cJSON.c | $(OUT)
 	@rm -rf $(OUT)/obj && mkdir -p $(OUT)/obj
 	cd $(OUT)/obj && $(CC) $(CFLAGS) -c $(ENGINE_SRC) && $(CC) $(CFLAGS) -Wno-deprecated-declarations -c $(CJSON)/cJSON.c
 	ar rcs $@ $(OUT)/obj/*.o
+
+# test_heap counts the engine's and cJSON's heap calls: same sources, built with -include track.h
+$(OUT)/libengine_track.a: $(ENGINE_SRC) $(CJSON)/cJSON.c $(HERE)/track.h | $(OUT)
+	@rm -rf $(OUT)/objt && mkdir -p $(OUT)/objt
+	cd $(OUT)/objt && $(CC) $(CFLAGS) -include $(HERE)/track.h -c $(ENGINE_SRC) && $(CC) $(CFLAGS) -include $(HERE)/track.h -Wno-deprecated-declarations -c $(CJSON)/cJSON.c
+	ar rcs $@ $(OUT)/objt/*.o
+
+$(OUT)/test_heap: $(HERE)/test_heap.c $(HERE)/harness.h $(OUT)/libengine_track.a
+	$(CC) $(CFLAGS) -o $@ $< $(OUT)/libengine_track.a $(LDFLAGS)
 
 $(OUT)/%: $(HERE)/%.c $(HERE)/harness.h $(OUT)/libengine.a
 	$(CC) $(CFLAGS) -o $@ $< $(OUT)/libengine.a $(LDFLAGS)

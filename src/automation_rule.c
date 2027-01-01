@@ -17,6 +17,7 @@ typedef struct {
     char *pool;
     int np, nmq, nv, npend;
     char vn[AU_VARS][12];
+    size_t pcap;   // allocated bytes of pool
 } pc_t;
 
 static const char *const s_err[] = {"ok", "json", "version", "limit", "field", "type", "dup_id",
@@ -43,6 +44,14 @@ static int pstr(pc_t *c, const char *s, uint16_t *off)
 {
     size_t n = strlen(s) + 1;
     if (c->np + n > c->l->pool) return fail(c, AU_E_LIMIT, NULL, "string pool full");
+    if (c->np + n > c->pcap) {   // grow on demand (capped at l->pool) instead of allocating the whole pool up front
+        size_t cap = c->np + n + 64;
+        if (cap > c->l->pool) cap = c->l->pool;
+        char *q = realloc(c->pool, cap);
+        if (!q) return fail(c, AU_E_NOMEM, NULL, "no memory");
+        c->pool = q;
+        c->pcap = cap;
+    }
     memcpy(c->pool + c->np, s, n);
     *off = (uint16_t)c->np;
     c->np += (int)n;
@@ -52,8 +61,7 @@ static int pstr(pc_t *c, const char *s, uint16_t *off)
 static int reserve(pc_t *c, int n)
 {
     if (c->nn + n > c->ncap) {
-        int cap = c->ncap ? c->ncap * 2 : 64;
-        while (cap < c->nn + n) cap *= 2;
+        int cap = c->nn + n + 8;   // small steps: doubling kept old and new arrays (3 KB + 6 KB) live together
         au_node_t *p = realloc(c->nd, (size_t)cap * sizeof *p);
         if (!p) return fail(c, AU_E_NOMEM, NULL, "no memory"), -1;
         c->nd = p;
@@ -545,13 +553,57 @@ static int prule(pc_t *c, const cJSON *o, au_rule_t *r, int i)
            plist(c, o, "do", 1, l->act, 2, &r->a0, &r->na) && plist(c, o, "else", 0, l->els, 2, &r->e0, &r->ne);
 }
 
+/* Per-rule parsing: the top level is walked by hand and every value is parsed on its own with cJSON, so only one
+ * rule's tree is live at a time (the whole-file tree was the biggest part of the compile peak, issue #9).
+ * Semantics match cJSON_ParseWithLength + GetObjectItem: the first of duplicate keys wins, trailing data is ignored. */
+static const char *jws(const char *p, const char *e)
+{
+    while (p < e && (unsigned char)*p <= 32) p++;
+    return p;
+}
+
+// parse one value at p; *out gets the item (or it is deleted when out is NULL); returns the end or NULL on bad JSON
+static const char *jval(const char *p, const char *e, cJSON **out)
+{
+    const char *end = NULL;
+    if (p >= e) return NULL;
+    cJSON *i = cJSON_ParseWithLengthOpts(p, (size_t)(e - p), &end, 0);
+    if (!i) return NULL;
+    if (out) *out = i;
+    else cJSON_Delete(i);
+    return end;
+}
+
+// walk the array at p ('['): counts the elements; with rs set every element is compiled by prule
+static const char *jarr(pc_t *c, const char *p, const char *e, int *cnt, au_rule_t *rs)
+{
+    int k = 0;
+    p = jws(p + 1, e);
+    if (p < e && *p == ']') { *cnt = 0; return p + 1; }
+    for (;;) {
+        cJSON *it = NULL;
+        p = jval(jws(p, e), e, rs ? &it : NULL);
+        if (!p) return NULL;
+        if (rs) {
+            int ok = prule(c, it, &rs[k], k);
+            cJSON_Delete(it);
+            if (!ok) return NULL;
+        }
+        k++;
+        p = jws(p, e);
+        if (p < e && *p == ',') { p++; continue; }
+        if (p < e && *p == ']') { *cnt = k; return p + 1; }
+        return NULL;
+    }
+}
+
 au_set_t *au_compile(const char *json, size_t n, const au_limits_t *l, uint32_t blocks_mask, au_err_t *err)
 {
     au_err_t dummy;
     pc_t c;
     au_rule_t *rs = NULL;
     au_set_t *s = NULL;
-    cJSON *root = NULL, *ra = NULL;
+    const char *ra = NULL, *e = json + n;   // ra: start of the first "rules" array
     int nr = 0;
     if (!err) err = &dummy;
     memset(err, 0, sizeof *err);
@@ -564,22 +616,57 @@ au_set_t *au_compile(const char *json, size_t n, const au_limits_t *l, uint32_t 
 #endif
     if (n > l->file) { fail(&c, AU_E_LIMIT, NULL, "file too big"); return NULL; }
     if (n) {
-        root = cJSON_ParseWithLength(json, n);
-        if (!root || !cJSON_IsObject(root)) { fail(&c, AU_E_JSON, NULL, "bad JSON"); goto out; }
-        cJSON *v = item(root, "v");
-        ra = item(root, "rules");
-        if ((v || ra) && !(cJSON_IsNumber(v) && v->valuedouble == 1)) { fail(&c, AU_E_VERSION, "", "v must be 1"); goto out; }
-        if (ra && !cJSON_IsArray(ra)) { fail(&c, AU_E_TYPE, "rules", "array expected"); goto out; }
-        nr = cJSON_GetArraySize(ra);
+        // pass 1: check the syntax of the whole file, find "v" and "rules", count the rules (one element live at a time)
+        int hv = 0, v1 = 0, hr = 0, arr = 0;
+        const char *p = json;
+        if (n >= 3 && !memcmp(p, "\xEF\xBB\xBF", 3)) p += 3;
+        p = jws(p, e);
+        if (p >= e || *p != '{') goto bad;
+        p = jws(p + 1, e);
+        if (p < e && *p == '}') goto parsed;
+        for (;;) {
+            cJSON *k = NULL, *v = NULL;
+            p = jval(p, e, &k);
+            if (!p) goto bad;
+            int isv = cJSON_IsString(k) && !strcmp(k->valuestring, "v"), isr = cJSON_IsString(k) && !strcmp(k->valuestring, "rules"),
+                str = cJSON_IsString(k);
+            cJSON_Delete(k);
+            if (!str) goto bad;
+            p = jws(p, e);
+            if (p >= e || *p != ':') goto bad;
+            p = jws(p + 1, e);
+            if (p < e && *p == '[') {
+                int cnt;
+                const char *st = p;
+                if (!(p = jarr(&c, p, e, &cnt, NULL))) goto bad;
+                if (isr && !hr) { hr = arr = 1; ra = st; nr = cnt; }
+                else if (isv && !hv) hv = 1;   // an array is not 1
+            } else {
+                if (!(p = jval(p, e, &v))) goto bad;
+                if (isv && !hv) { hv = 1; v1 = cJSON_IsNumber(v) && v->valuedouble == 1; }
+                else if (isr && !hr) hr = 1;
+                cJSON_Delete(v);
+            }
+            p = jws(p, e);
+            if (p < e && *p == ',') { p = jws(p + 1, e); continue; }
+            if (p < e && *p == '}') break;
+            goto bad;
+        }
+    parsed:
+        if ((hv || hr) && !v1) { fail(&c, AU_E_VERSION, "", "v must be 1"); goto out; }
+        if (hr && !arr) { fail(&c, AU_E_TYPE, "rules", "array expected"); goto out; }
         if (nr > l->rules) { fail(&c, AU_E_LIMIT, "rules", "too many rules"); goto out; }
     }
-    c.pool = malloc(l->pool ? l->pool : 1);
+    c.pool = malloc(64);
+    c.pcap = l->pool < 64 ? l->pool : 64;
     rs = calloc((size_t)(nr ? nr : 1), sizeof *rs);
     if (!c.pool || !rs) { fail(&c, AU_E_NOMEM, NULL, "no memory"); goto out; }
     c.pool[0] = 0;
     c.np = 1;
-    for (int i = 0; i < nr; i++)
-        if (!prule(&c, cJSON_GetArrayItem(ra, i), &rs[i], i)) goto out;
+    if (nr) {   // pass 2: compile rule by rule
+        int cnt;
+        if (!jarr(&c, ra, e, &cnt, rs)) { if (!err->code) fail(&c, AU_E_NOMEM, NULL, "no memory"); goto out; }
+    }
     size_t sz = sizeof *s + (size_t)nr * sizeof *rs + (size_t)c.nn * sizeof *c.nd + (size_t)c.npend * sizeof(au_event_t) + (size_t)c.np;
     s = malloc(sz);
     if (!s) { c.path[0] = 0; fail(&c, AU_E_NOMEM, NULL, "no memory"); goto out; }
@@ -594,8 +681,10 @@ au_set_t *au_compile(const char *json, size_t n, const au_limits_t *l, uint32_t 
     memcpy(s->r, rs, (size_t)nr * sizeof *rs);
     if (c.nn) memcpy(s->nd, c.nd, (size_t)c.nn * sizeof *c.nd);
     memcpy(s->pool, c.pool, (size_t)c.np);
+    goto out;
+bad:
+    fail(&c, AU_E_JSON, NULL, "bad JSON");
 out:
-    cJSON_Delete(root);
     free(c.nd);
     free(c.pool);
     free(rs);
