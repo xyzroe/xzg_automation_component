@@ -210,7 +210,7 @@ Subscription mask: bit `1u << kind`. The glue copies mask, device list and mqtt 
   `when` that started the run (a `rule` trigger of a chained run counts; absent for a manual `run`), `tc` = index of the first
   false top-level condition in `if` (absent when all held, or when the conditions were skipped). A rate-limited fire clears both.
   For `any` / `not` the index is the top-level block; nested detail comes from the check below.
-- `au_engine_status_json()` adds `"tt":i` / `"tc":j` per rule only when set; port `state(rule, res, tt, tc)` gets the same
+- `au_engine_status_json()` adds `"run":1` while a run is in progress (e.g. inside a `wait`; `res` still holds the previous result, "" before the first one) and `"tt":i` / `"tc":j` per rule only when set (also during a run); port `state(rule, res, tt, tc)` gets the same
   numbers (`AU_TRACE_NONE` = 0xFF). This changed the port signature (0.5.0, breaking for the glue).
 - `au_engine_check(id, out, n)`: evaluates the conditions of one rule now, runs nothing. JSON array, one element per top-level
   condition `{"i":0,"ok":true,"v":"21.5"}`; `v` = the value read (zb / ble / ir / var / gw), JSON-escaped text cut to 15

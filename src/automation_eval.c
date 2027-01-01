@@ -669,16 +669,18 @@ size_t au_engine_status_json(char *out, size_t n)
     out[0] = '[';
     for (int i = 0; S && i < S->nr; i++) {
         const au_rule_t *r = &S->r[i];
-        char el[150], nm[52], tr[20] = "";
+        char el[160], nm[52], tr[28] = "";
         size_t k = 0;
         for (const char *p = AU_P(r->name); *p && k + 3 < sizeof nm; p++) {
             if (*p == '"' || *p == '\\') nm[k++] = '\\';
             nm[k++] = (unsigned char)*p < 0x20 ? ' ' : *p;
         }
         nm[k] = 0;
-        if (r->res[0] && r->tr_t != AU_TRACE_NONE) snprintf(tr, sizeof tr, ",\"tt\":%u", r->tr_t);
-        if (r->res[0] && r->tr_c != AU_TRACE_NONE)
+        bool has = r->res[0] || r->run;   // a run in progress (e.g. in a wait) already has its trigger
+        if (has && r->tr_t != AU_TRACE_NONE) snprintf(tr, sizeof tr, ",\"tt\":%u", r->tr_t);
+        if (has && r->tr_c != AU_TRACE_NONE)
             snprintf(tr + strlen(tr), sizeof tr - strlen(tr), ",\"tc\":%u", r->tr_c);
+        if (r->run) snprintf(tr + strlen(tr), sizeof tr - strlen(tr), ",\"run\":1");
         int l = snprintf(el, sizeof el, "%s{\"id\":%u,\"name\":\"%s\",\"on\":%s,\"runs\":%lu,\"last\":%lu,\"res\":\"%s\"%s}",
                          i ? "," : "", r->id, nm, r->on ? "true" : "false", (unsigned long)r->runs,
                          (unsigned long)r->last, r->res, tr);
