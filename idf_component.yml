@@ -1,5 +1,5 @@
 name: "xzg_automation_component"
-version: "0.5.1"
+version: "0.5.2"
 maintainers: ["xyzroe <i@xyzroe.cc>"]
 description: "Trigger -> condition -> action rule engine for ESP-IDF: JSON rules, Zigbee / BLE / IR / MQTT / time / sunrise blocks behind a platform vtable, rate limits and loop guards, host-testable pure C"
 url: "https://github.com/xyzroe/xzg_automation_component"
