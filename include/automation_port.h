@@ -38,14 +38,11 @@ typedef struct au_port {
 
     int (*radio_reset)(int uart);                   // glue enforces busy check + 1 per 10 min per uart
     int (*restart)(void);                           // glue enforces 1/h, not within 10 min of boot, delay 3 s
-    int (*mqtt_reconnect)(void);                    // drop and reconnect the MQTT client; glue enforces 1 per 60 s
 
-    // board hardware (AU_BLK_HW). temp: src 0 = board (with the configured offset), 1 = 1-Wire; false = no sensor.
-    // led: which 0 = all, 1 = power, 2 = mode; on 0 = off, 1 = on, 2 = toggle; runtime only (nothing saved);
-    // < 0 when the board has no such LED. night: night mode on/off now (the configured schedule is not changed).
-    bool (*temp_get)(uint8_t src, float *c);        // never called from a hook
-    int (*led)(uint8_t which, uint8_t on);
-    int (*night)(bool on);
+    // gw: current value of gateway property `key` as text (truncated to n-1), the same text the glue posts in AU_K_GW:
+    //     temp (board, with the configured offset) / temp2 (1-Wire) = degrees C "%.1f"; eth wlan ap mqtt vpn = "1" active,
+    //     "0" inactive / not configured. false = no value (sensor absent). Never called from a hook.
+    bool (*gw_get)(const char *key, char *out, size_t n);
 
     void (*log)(uint8_t rule, const char *line);    // log ring + SSE automation_log + ESP_LOGI; line has no timestamp
     // SSE automation_state after each run; tt / tc = trace (AU_TRACE_NONE 0xFF = manual run / no false condition)

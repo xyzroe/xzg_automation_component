@@ -424,6 +424,40 @@ TEST(t_status_counts)
 }
 
 
+static int runs_of(int id)
+{
+    char out[512], k[24];
+    au_engine_status_json(out, sizeof out);
+    snprintf(k, sizeof k, "{\"id\":%d,", id);
+    const char *p = strstr(out, k);
+    p = p ? strstr(p, "\"runs\":") : NULL;
+    return p ? atoi(p + 7) : -1;
+}
+
+// #357: a counter belongs to the rule logic, not to the id
+TEST(t_swap_resets_changed_rule)
+{
+    #define BOOT2(txt) "{\"id\":3,\"name\":\"a\",\"when\":[{\"t\":\"boot\"}],\"do\":[{\"a\":\"log\",\"text\":\"" txt "\"}]}"
+    #define OTHER "{\"id\":4,\"when\":[{\"t\":\"boot\"}]," LOGDO "}"
+    LOAD(R(BOOT2("x") "," OTHER));
+    ev_sys(AU_K_BOOT, NULL); ev_sys(AU_K_BOOT, NULL);
+    CHECK_EQ_INT(runs_of(3), 2);
+    LOAD(R(BOOT2("x") "," OTHER));                 // saved unchanged: kept
+    CHECK_EQ_INT(runs_of(3), 2); CHECK_EQ_INT(runs_of(4), 2);
+    LOAD(R("{\"id\":3,\"name\":\"renamed\",\"on\":false,\"when\":[{\"t\":\"boot\"}],\"do\":[{\"a\":\"log\",\"text\":\"x\"}]}," OTHER));
+    CHECK_EQ_INT(runs_of(3), 2);                   // rename + disable: kept
+    LOAD(R(BOOT2("y") "," OTHER));                 // action text changed: zero, the neighbour keeps its count
+    CHECK_EQ_INT(runs_of(3), 0); CHECK_EQ_INT(runs_of(4), 2);
+    ev_sys(AU_K_BOOT, NULL);
+    CHECK_EQ_INT(runs_of(3), 1);
+    LOAD(R(OTHER));                                // deleted ...
+    LOAD(R(BOOT2("y") "," OTHER));                 // ... and recreated with the same id: zero
+    CHECK_EQ_INT(runs_of(3), 0);
+    ev_sys(AU_K_BOOT, NULL);
+    LOAD(R("{\"id\":3,\"when\":[{\"t\":\"every\",\"s\":60}],\"do\":[{\"a\":\"log\",\"text\":\"y\"}]}," OTHER));
+    CHECK_EQ_INT(runs_of(3), 0);                   // trigger changed: zero
+}
+
 TEST(t_ir_device_dispatch)
 {
     LOAD(R("{\"id\":1,\"when\":[{\"t\":\"boot\"}],\"do\":[{\"a\":\"ir\",\"dev\":32,\"set\":{\"mode\":\"cool\",\"temp\":23}},"
@@ -482,6 +516,7 @@ int main(void)
     RUN(t_mode_queued);
     RUN(t_mode_queued_events);
     RUN(t_swap_cancels_wait);
+    RUN(t_swap_resets_changed_rule);
     RUN(t_for);
     RUN(t_every);
     RUN(t_status_counts);

@@ -144,14 +144,17 @@ static int f_restart(void) { rec("restart", 0, 0, 0, NULL, NULL); return 0; }
 static void f_log(uint8_t rule, const char *line) { rec("log", rule, 0, 0, line, NULL); }
 static uint8_t g_tt = 0xEE, g_tc = 0xEE;   // trace of the last state() call
 static void f_state(uint8_t rule, const char *res, uint8_t tt, uint8_t tc) { rec("state", rule, 0, 0, res, NULL); g_tt = tt; g_tc = tc; }
-// board hardware: temperatures (NAN-free: g_t_ok[src] false = no sensor), LEDs, night, mqtt reconnect
-static float g_temp[2] = {40.0f, 21.5f};
-static bool g_t_ok[2] = {true, true};
-static int g_hw_rc;   // return of led/night/mqtt_reconnect (-1 = refused, e.g. no LED on the board)
-static bool f_temp_get(uint8_t src, float *c) { if (src > 1 || !g_t_ok[src]) return false; *c = g_temp[src]; return true; }
-static int f_led(uint8_t which, uint8_t on) { rec("led", 0, 0, which, on == 2 ? "toggle" : on ? "on" : "off", NULL); return g_hw_rc; }
-static int f_night(bool on) { rec("night", 0, 0, on, NULL, NULL); return g_hw_rc; }
-static int f_mqtt_reconnect(void) { rec("mqtt_rc", 0, 0, 0, NULL, NULL); return g_hw_rc; }
+// gateway device: property table (val "" = no value, e.g. sensor absent)
+typedef struct { const char *key; char val[16]; } gwv_t;
+static gwv_t g_gw[] = {{"temp", ""}, {"temp2", ""}, {"eth", ""}, {"wlan", ""}, {"ap", ""}, {"mqtt", ""}, {"vpn", ""}};
+static void gw_put(const char *key, const char *val)
+{ for (size_t i = 0; i < sizeof g_gw / sizeof *g_gw; i++) if (!strcmp(g_gw[i].key, key)) snprintf(g_gw[i].val, sizeof g_gw[i].val, "%s", val); }
+static bool f_gw_get(const char *key, char *out, size_t n)
+{
+    for (size_t i = 0; i < sizeof g_gw / sizeof *g_gw; i++)
+        if (!strcmp(g_gw[i].key, key) && g_gw[i].val[0]) { snprintf(out, n, "%s", g_gw[i].val); return true; }
+    return false;
+}
 static void f_save_enabled(uint8_t rule, bool on) { rec("save_en", rule, 0, on, NULL, NULL); }
 static int g_running_max;   // number of running() markers seen
 static uint8_t g_running;
@@ -166,8 +169,9 @@ static void reset_port(void)
     g_port.mqtt_pub = f_mqtt_pub; g_port.mqtt_up = f_mqtt_up; g_port.mqtt_base = f_mqtt_base;
     g_port.radio_reset = f_radio_reset; g_port.restart = f_restart; g_port.log = f_log; g_port.state = f_state;
     g_port.save_enabled = f_save_enabled; g_port.running = f_running;
-    g_port.temp_get = f_temp_get; g_port.led = f_led; g_port.night = f_night; g_port.mqtt_reconnect = f_mqtt_reconnect;
-    g_temp[0] = 40.0f; g_temp[1] = 21.5f; g_t_ok[0] = g_t_ok[1] = true; g_hw_rc = 0; g_tt = g_tc = 0xEE;
+    g_port.gw_get = f_gw_get; g_tt = g_tc = 0xEE;
+    gw_put("temp", "40.0"); gw_put("temp2", ""); gw_put("eth", "1"); gw_put("wlan", "0"); gw_put("ap", "0");
+    gw_put("mqtt", "1"); gw_put("vpn", "0");
     g_port.lat = 0; g_port.lon = 0;
     g_now += 3600000;   // fresh rate-limit windows for every test
     g_epoch = 0; g_nzb = 0; g_nble = 0; g_mqtt_up = true; g_mqtt_base = "xzg"; g_running = 0; g_running_max = 0;

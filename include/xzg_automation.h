@@ -37,9 +37,8 @@ typedef enum {
     AU_K_HEAP,        // sys: periodic sample (10 s), val = free internal heap bytes as decimal text; hysteresis in engine
     AU_K_TICK,        // reserved (time/every/for/wait run from au_engine_tick, not from events)
     AU_K_RULE_DONE,   // reserved: rule chaining is internal to the engine, never posted by the glue
-    AU_K_BUTTON,      // sys: device button released, val = "click" / "double" / "long" (plain or JSON-quoted text)
-    AU_K_TEMP,        // sys: temperature sample, ep = 0 board / 1 1-Wire, val = degrees C as "%.1f" text
-    AU_K_LINK,        // sys: primary network interface changed, val = "eth" / "wifi"
+    AU_K_GW,          // sys: gateway property changed, key = temp temp2 eth wlan ap mqtt vpn, key_h = au_hash(key),
+                      //      val / old = text ("21.5"; binaries "1" active / "0" not), old "" = no previous value
     AU_K__COUNT
 } au_kind_t;
 
@@ -91,8 +90,7 @@ typedef struct {
 #define AU_BLK_RADIO  (1u << 3)   // radio trigger, radio_reset action
 #define AU_BLK_MQTT   (1u << 4)   // mqtt trigger/action, mqtt_conn trigger, mqtt_up condition
 #define AU_BLK_SYS    (1u << 5)   // restart action
-#define AU_BLK_HW     (1u << 6)   // button / temp triggers, temp condition, led / night actions   (board hardware)
-#define AU_BLK_ALL    0x7Fu
+#define AU_BLK_ALL    0x3Fu
 
 /* ---------------------------------------------------------------- errors */
 
@@ -126,11 +124,6 @@ int au_devs(const au_set_t *s, uint64_t *out, int max);  // sorted unique zb/ble
                                                             // (> max means "too many": glue then disables the filter)
 typedef struct { const char *topic; const char *key; } au_mqtt_filter_t;  // key NULL = whole payload; pointers into s
 int au_mqtt_filters(const au_set_t *s, au_mqtt_filter_t *out, int max); // index = AU_K_MQTT_MSG ep
-#define AU_PRESS_CLICK  (1u << 0)
-#define AU_PRESS_DOUBLE (1u << 1)
-#define AU_PRESS_LONG   (1u << 2)
-uint8_t au_button_presses(const au_set_t *s);            // AU_PRESS_* of every button trigger in the set (0 = none);
-                                                            // the glue delays the single click only when DOUBLE is set
 
 /* ---------------------------------------------------------------- helpers (pure, any task) */
 
@@ -143,7 +136,7 @@ bool au_json_field(const char *json, size_t n, const char *key, char *out, size_
 
 void au_engine_init(const au_port_t *p);             // p must outlive the engine
 void au_engine_swap(au_set_t *s);                        // takes ownership, frees the old set, resets run state
-                                                            // (keeps runs/last of ids present in both sets)
+                                                            // (keeps runs/last/res/trace of ids present in both sets with unchanged logic; name/on do not count)
 void au_engine_event(const au_event_t *e);
 uint32_t au_engine_tick(uint32_t now_ms);                // call at least once per second; returns ms to next deadline
                                                             // (<= 1000)

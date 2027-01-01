@@ -274,37 +274,25 @@ static int gtag(pc_t *c, const cJSON *o, const char *k, const char *const *names
 }
 
 static const char *const s_tt[] = {"zb", "zb_action", "zb_avail", "zb_net", "ble", "ir", "radio", "mqtt",
-                                   "time", "every", "boot", "net", "mqtt_conn", "heap", "rule", "button", "temp", "link", NULL};
+                                   "time", "every", "boot", "net", "mqtt_conn", "heap", "rule", "gw", NULL};
 static const uint8_t s_tb[] = {AU_BLK_ZB, AU_BLK_ZB, AU_BLK_ZB, AU_BLK_ZB, AU_BLK_BLE, AU_BLK_IR, AU_BLK_RADIO,
-                               AU_BLK_MQTT, 0, 0, 0, 0, AU_BLK_MQTT, 0, 0, AU_BLK_HW, AU_BLK_HW, 0};
+                               AU_BLK_MQTT, 0, 0, 0, 0, AU_BLK_MQTT, 0, 0, 0};
 static const char *const s_ct[] = {"zb", "zb_online", "ble", "time", "days", "var", "rule_on", "mqtt_up", "any", "not", "ir",
-                                   "temp", NULL};
-static const uint8_t s_cb[] = {AU_BLK_ZB, AU_BLK_ZB, AU_BLK_BLE, 0, 0, 0, 0, AU_BLK_MQTT, 0, 0, AU_BLK_IR, AU_BLK_HW};
-static const char *const s_at[] = {"zb", "ir", "ble", "mqtt", "radio_reset", "wait", "var", "rule", "log", "restart",
-                                   "led", "night", "mqtt_reconnect", NULL};
-static const uint8_t s_ab[] = {AU_BLK_ZB, AU_BLK_IR, AU_BLK_BLE, AU_BLK_MQTT, AU_BLK_RADIO, 0, 0, 0, 0, AU_BLK_SYS,
-                               AU_BLK_HW, AU_BLK_HW, AU_BLK_MQTT};
-static const char *const s_updown[] = {"up", "down", NULL};
-static const char *const s_tsrc[] = {"board", "1w", NULL};
+                                   "gw", NULL};
+static const uint8_t s_cb[] = {AU_BLK_ZB, AU_BLK_ZB, AU_BLK_BLE, 0, 0, 0, 0, AU_BLK_MQTT, 0, 0, AU_BLK_IR, 0};
+static const char *const s_at[] = {"zb", "ir", "ble", "mqtt", "radio_reset", "wait", "var", "rule", "log", "restart", NULL};
+static const uint8_t s_ab[] = {AU_BLK_ZB, AU_BLK_IR, AU_BLK_BLE, AU_BLK_MQTT, AU_BLK_RADIO, 0, 0, 0, 0, AU_BLK_SYS};
+// gateway device: fixed property list (always available: no mask bit; an absent sensor just has no value)
+static const char *const s_gwkey[] = {"temp", "temp2", "eth", "wlan", "ap", "mqtt", "vpn", NULL};
 
-// temperature trigger / condition: src + exactly one threshold. Trigger: gt/lt only; condition: lt/gt/le/ge.
-static int gtemp(pc_t *c, const cJSON *o, au_node_t *n, int trig)
+static int ggw(pc_t *c, const cJSON *o, au_node_t *n)
 {
-    if (!genum(c, o, "src", s_tsrc, 0, &n->b1) || !gcmp(c, o, n)) return 0;
-    if (n->cmp != CM_GT && n->cmp != CM_LT && (trig || n->cmp < CM_LT || n->cmp > CM_GE))
-        return fail(c, AU_E_FIELD, "gt", trig ? "gt or lt needed" : "gt/lt/ge/le needed");
-    if (n->f < -100 || n->f > 200) return fail(c, AU_E_FIELD, n->cmp == CM_GT ? "gt" : "lt", "out of range");
-    if (!trig) return 1;
-    cJSON *h = item(o, "hyst");
-    n->n = 10;
-    if (h) {
-        if (!cJSON_IsNumber(h)) return fail(c, AU_E_TYPE, "hyst", "number expected");
-        double t = h->valuedouble * 10 + 0.5;
-        if (t < 1 || t >= 101) return fail(c, AU_E_FIELD, "hyst", "0.1-10");
-        n->n = (int32_t)t;
-    }
-    return 1;
+    uint8_t k;
+    if (!genum(c, o, "key", s_gwkey, -1, &k) || !pstr(c, s_gwkey[k], &n->s1)) return 0;
+    n->kh = au_hash(s_gwkey[k]);
+    return gcmp(c, o, n);
 }
+static const char *const s_updown[] = {"up", "down", NULL};
 
 static int ptrig(pc_t *c, const cJSON *o, int x)
 {
@@ -346,21 +334,11 @@ static int ptrig(pc_t *c, const cJSON *o, int x)
     case T_MQTTC: if (!genum(c, o, "state", s_updown, -1, &n->b1)) return 0; break;
     case T_HEAP: if (!gint(c, o, "lt", 1, 0x7fffffffL, REQ, &n->n)) return 0; break;
     case T_RULE: if (!gu8(c, o, "id", 1, 255, REQ, &n->b1)) return 0; break;
-    case T_BUTTON: {
-        static const char *const pr[] = {"click", "double", "long", NULL};
-        if (!genum(c, o, "press", pr, 0, &n->b1)) return 0;
-        break;
-    }
-    case T_TEMP: if (!gtemp(c, o, n, 1)) return 0; break;
-    case T_LINK: {
-        static const char *const to[] = {"eth", "wifi", NULL};
-        if (!genum(c, o, "to", to, -1, &n->b1)) return 0;
-        break;
-    }
+    case T_GW: if (!ggw(c, o, n)) return 0; break;
     default: break;
     }
     if (item(o, "for")) {
-        if (n->tag != T_ZB && n->tag != T_BLE && n->tag != T_TEMP) return fail(c, AU_E_FIELD, "for", "zb/ble/temp triggers only");
+        if (n->tag != T_ZB && n->tag != T_BLE && n->tag != T_GW) return fail(c, AU_E_FIELD, "for", "zb/ble/gw triggers only");
         if (!gint(c, o, "for", 1, 86400, REQ, &n->n2)) return 0;
     }
     return 1;
@@ -396,7 +374,7 @@ static int pcond(pc_t *c, const cJSON *o, int x, int depth)
         if (!n->cmp || n->cmp == CM_CHG || n->cmp == CM_CROSS) return fail(c, AU_E_FIELD, "eq", "eq/ne/lt/gt/le/ge needed");
         break;
     }
-    case C_TEMP: if (!gtemp(c, o, n, 0)) return 0; break;
+    case C_GW: if (!ggw(c, o, n)) return 0; break;
     case C_ANY:
     case C_NOT: {
         cJSON *of = item(o, "of");
@@ -522,22 +500,6 @@ static int pact(pc_t *c, const cJSON *o, int x)
         break;
     }
     case A_LOG: if (!gstr(c, o, "text", 96, 1, &n->s1, AU_E_FIELD)) return 0; break;
-    case A_LED: {
-        static const char *const led[] = {"all", "pwr", "mode", NULL};
-        cJSON *on = item(o, "on");
-        if (!genum(c, o, "led", led, 0, &n->b1)) return 0;
-        if (!on) return fail(c, AU_E_FIELD, "on", "missing");
-        if (cJSON_IsBool(on)) n->b2 = cJSON_IsTrue(on);
-        else if (cJSON_IsString(on) && !strcmp(on->valuestring, "toggle")) n->b2 = 2;
-        else return fail(c, cJSON_IsString(on) ? AU_E_FIELD : AU_E_TYPE, "on", "true, false or toggle");
-        break;
-    }
-    case A_NIGHT: {
-        cJSON *on = item(o, "on");
-        if (!on) return fail(c, AU_E_FIELD, "on", "missing");
-        if (!gbool(c, o, "on", 0, &n->b2)) return 0;
-        break;
-    }
     default: break;
     }
     return 1;
@@ -644,8 +606,7 @@ void au_free(au_set_t *s) { free(s); }
 int au_rule_count(const au_set_t *s) { return s ? s->nr : 0; }
 
 static const uint8_t s_kind[] = {0, AU_K_VALUE, AU_K_ACTION, AU_K_ONLINE, AU_K_NET, AU_K_VALUE, AU_K_IR, AU_K_RADIO_INFO,
-                                 AU_K_MQTT_MSG, 0, 0, AU_K_BOOT, AU_K_NET_UP, AU_K_MQTT_UP, AU_K_HEAP, 0,
-                                 AU_K_BUTTON, AU_K_TEMP, AU_K_LINK};
+                                 AU_K_MQTT_MSG, 0, 0, AU_K_BOOT, AU_K_NET_UP, AU_K_MQTT_UP, AU_K_HEAP, 0, AU_K_GW};
 
 uint32_t au_subs(const au_set_t *s)
 {
@@ -680,14 +641,6 @@ int au_devs(const au_set_t *s, uint64_t *out, int max)
         cnt++;   // above max the count may include duplicates; it only signals "too many"
     }
     return cnt;
-}
-
-uint8_t au_button_presses(const au_set_t *s)
-{
-    uint8_t m = 0;
-    for (int i = 0; s && i < s->nn; i++)
-        if (s->nd[i].tag == T_BUTTON) m |= (uint8_t)(1u << s->nd[i].b1);
-    return m;
 }
 
 int au_mqtt_filters(const au_set_t *s, au_mqtt_filter_t *out, int max)

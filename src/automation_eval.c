@@ -54,7 +54,11 @@ static bool cmp_ok(const au_node_t *n, const char *v, const char *old)
     case CM_EQ:
     case CM_NE: {
         const char *l = AU_P(n->s2);
-        bool eq = n->numlit ? (isn && x == n->f) : !strcmp(v, l);
+        float lf;
+        bool eq;
+        if (n->numlit) eq = isn && x == n->f;
+        else if (isn && v[0] != '"' && l[0] == '"' && num(l, &lf)) eq = x == lf;   // plain number (gw 0/1, temp) vs "0" literal
+        else eq = !strcmp(v, l);
         if (!n->numlit && isn && (!strcmp(l, "true") || !strcmp(l, "false"))) eq = (x != 0) == (l[0] == 't');   // BLE on/off reads 1/0
         return n->cmp == CM_EQ ? eq : !eq;
     }
@@ -176,13 +180,7 @@ static bool condv(const au_node_t *n, char *v, size_t vn)
         break;
     }
     case C_IR: ok = P->ir_get && P->ir_get((uint16_t)n->n, AU_P(n->s1), b, sizeof b) && cmp_hold(n, b); break;
-    case C_TEMP: {
-        float x;
-        ok = P->temp_get && P->temp_get(n->b1, &x);
-        if (ok) snprintf(b, sizeof b, "%.1f", (double)x);
-        ok = ok && cmp_hold(n, b);
-        break;
-    }
+    case C_GW: ok = P->gw_get && P->gw_get(AU_P(n->s1), b, sizeof b) && cmp_hold(n, b); break;
     default: return cond(n);
     }
     if (v && vn) snprintf(v, vn, "%s", b);
@@ -219,7 +217,7 @@ static bool cond(const au_node_t *n)
     }
     case C_MQTTUP: return (P->mqtt_up && P->mqtt_up()) == n->b1;
     case C_IR: return P->ir_get && P->ir_get((uint16_t)n->n, AU_P(n->s1), b, sizeof b) && cmp_hold(n, b);
-    case C_TEMP: return condv(n, NULL, 0);
+    case C_GW: return condv(n, NULL, 0);
     case C_ANY:
         for (int i = 0; i < n->b1; i++)
             if (cond(&S->nd[n->n + i])) return true;
@@ -305,18 +303,6 @@ static int act(au_rule_t *r, const au_node_t *n)
     case A_RESTART:
         if (!P->restart) return E_UNSUP;
         rc = P->restart();
-        break;
-    case A_LED:
-        if (!P->led) return E_UNSUP;
-        rc = P->led(n->b1, n->b2);
-        break;
-    case A_NIGHT:
-        if (!P->night) return E_UNSUP;
-        rc = P->night(n->b2);
-        break;
-    case A_MQTTRC:
-        if (!P->mqtt_reconnect) return E_UNSUP;
-        rc = P->mqtt_reconnect();
         break;
     default: return E_UNSUP;
     }
@@ -457,6 +443,11 @@ static bool hit(const au_rule_t *r, au_node_t *n, const au_event_t *e)
         if (n->tag == T_ZB && (e->src != AU_SRC_ZB || e->key_h != n->kh || strcmp(e->key, AU_P(n->s1)))) return false;
         if (n->tag == T_BLE && (e->src != AU_SRC_BLE || e->prop != n->prop || e->inst != n->inst)) return false;
         if ((e->flags & AU_F_ORIGIN_AUTO) && own_set(r, e->dev)) return false;
+        goto value;
+    case T_GW:   // gateway property: same comparators and `for` as a zb value
+        if (e->src != AU_SRC_SYS || e->kind != AU_K_GW || e->key_h != n->kh || strcmp(e->key, AU_P(n->s1))) return false;
+        if (!e->old[0]) old = NULL;   // first value: no previous one
+    value:
         if (!cmp_ok(n, e->val, old)) {
             if (n->n2 && !cmp_hold(n, e->val)) n->flag &= (uint8_t)~NF_ARM;   // opposite value cancels `for`
             return false;
@@ -499,32 +490,6 @@ static bool hit(const au_rule_t *r, au_node_t *n, const au_event_t *e)
     case T_BOOT: return e->kind == AU_K_BOOT;
     case T_NET: return e->kind == AU_K_NET_UP + n->b1;
     case T_MQTTC: return e->kind == AU_K_MQTT_UP + n->b1;
-    case T_BUTTON: {
-        static const char *const pr[] = {"click", "double", "long"};
-        char b[12];
-        return e->kind == AU_K_BUTTON && !strcmp(unq(e->val, b, sizeof b), pr[n->b1 % 3]);
-    }
-    case T_LINK: {
-        char b[8];
-        return e->kind == AU_K_LINK && !strcmp(unq(e->val, b, sizeof b), n->b1 ? "wifi" : "eth");
-    }
-    case T_TEMP: {
-        float x, h = (float)n->n / 10.0f;
-        if (e->kind != AU_K_TEMP || e->ep != n->b1 || !num(e->val, &x)) return false;
-        bool over = n->cmp == CM_GT ? x > n->f : x < n->f;
-        if (!over) {
-            n->flag &= (uint8_t)~NF_ARM;   // back under the threshold cancels `for`
-            if (n->cmp == CM_GT ? x <= n->f - h : x >= n->f + h) n->flag &= (uint8_t)~NF_HELD;   // re-armed
-            return false;
-        }
-        if (n->flag & NF_HELD) return false;   // still past the threshold since the last fire
-        if (n->n2) {
-            if (!(n->flag & NF_ARM)) { n->flag |= NF_ARM; n->rt = now() + (uint32_t)n->n2 * 1000u; }
-            return false;
-        }
-        n->flag |= NF_HELD;
-        return true;
-    }
     case T_HEAP: {
         long v;
         if (e->kind != AU_K_HEAP) return false;
@@ -542,12 +507,48 @@ static bool hit(const au_rule_t *r, au_node_t *n, const au_event_t *e)
 
 void au_engine_init(const au_port_t *p) { P = p; memset(s_av, 0, sizeof s_av); s_avn = 0; s_zbsn = 0; }
 
+/* Logic signature of a rule (FNV-1a): mode plus every block of when/if/do/else with the pool strings behind it. Not part of it:
+ * id, name, on (rename / enable toggle keep the counters), runtime fields (flag, rt). Computed on demand at swap, nothing stored. */
+static uint32_t sig_u(uint32_t h, uint32_t v) { for (int i = 0; i < 4; i++, v >>= 8) h = (h ^ (v & 0xFF)) * 16777619u; return h; }
+static uint32_t sig_s(uint32_t h, const au_set_t *s, uint16_t off)
+{
+    for (const char *p = s->pool + off;; p++) {
+        h = (h ^ (uint8_t)*p) * 16777619u;
+        if (!*p) return h;
+    }
+}
+static uint32_t sig_nodes(uint32_t h, const au_set_t *s, int first, int cnt)
+{
+    for (int i = first; i < first + cnt; i++) {
+        const au_node_t *n = &s->nd[i];
+        int kids = n->tag == C_ANY || n->tag == C_NOT;   // n = index of the children, not a value
+        float f = n->f;
+        uint32_t fb;
+        memcpy(&fb, &f, sizeof fb);
+        h = sig_u(h, (uint32_t)n->tag | (uint32_t)n->cmp << 8 | (uint32_t)n->dir << 16 | (uint32_t)n->b1 << 24);
+        h = sig_u(h, (uint32_t)n->b2 | (uint32_t)n->prop << 8 | (uint32_t)n->inst << 16 | (uint32_t)n->numlit << 24);
+        h = sig_u(sig_u(sig_u(h, kids ? 0 : (uint32_t)n->n), (uint32_t)n->n2), fb);
+        h = sig_u(sig_u(h, (uint32_t)n->dev), (uint32_t)(n->dev >> 32));
+        h = sig_s(sig_s(sig_s(h, s, n->s1), s, n->s2), s, n->s3);
+        if (kids) h = sig_nodes(h, s, n->n, n->b1);
+    }
+    return h;
+}
+static uint32_t rule_sig(const au_set_t *s, const au_rule_t *r)
+{
+    uint32_t h = sig_u(2166136261u, r->mode);
+    h = sig_nodes(h, s, r->t0, r->nt);
+    h = sig_nodes(h, s, r->c0, r->nc);
+    h = sig_nodes(h, s, r->a0, r->na);
+    return sig_nodes(h, s, r->e0, r->ne);
+}
+
 void au_engine_swap(au_set_t *s)
 {
     uint32_t t = now();
     for (int i = 0; s && S && i < s->nr; i++) {
         au_rule_t *o = rule_by_id(s->r[i].id);
-        if (o) {
+        if (o && rule_sig(S, o) == rule_sig(s, &s->r[i])) {   // same id AND same logic; otherwise it starts at zero (#357)
             s->r[i].runs = o->runs;
             s->r[i].last = o->last;
             memcpy(s->r[i].res, o->res, sizeof o->res);
@@ -606,17 +607,12 @@ uint32_t au_engine_tick(uint32_t t)
                 if (!due(t, n->rt)) { if (n->rt - t < next) next = n->rt - t; continue; }
                 n->flag &= (uint8_t)~NF_ARM;
                 e.dev = n->dev;
-                if (n->tag == T_TEMP) {   // still past the threshold (events cancel it otherwise); re-read when possible
-                    float v;
+                if (n->tag == T_GW) {   // still holds: re-read the value now
                     e.src = AU_SRC_SYS;
-                    e.kind = AU_K_TEMP;
-                    e.ep = n->b1;
-                    go = true;
-                    if (P->temp_get) {
-                        go = P->temp_get(n->b1, &v) && (n->cmp == CM_GT ? v > n->f : v < n->f);
-                        snprintf(e.val, sizeof e.val, "%.1f", (double)v);
-                    }
-                    if (go) n->flag |= NF_HELD;
+                    e.kind = AU_K_GW;
+                    snprintf(e.key, sizeof e.key, "%s", AU_P(n->s1));
+                    e.key_h = n->kh;
+                    go = P->gw_get && P->gw_get(e.key, e.val, sizeof e.val) && cmp_hold(n, e.val);
                 } else if (n->tag == T_ZB) {
                     e.src = AU_SRC_ZB;
                     e.kind = AU_K_VALUE;
