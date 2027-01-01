@@ -106,6 +106,20 @@ TEST(t_gw_binary)
     ev_zb(D1, "eth", "0", "1", 0); CHECK_EQ_INT(count_res(1, "ok"), 2);   // zb key with the same name: not gw
 }
 
+TEST(t_gw_string_literal)
+{
+    // issue #357: "eq":"0" must behave as "eq":0 (docs/AUTOMATIONS.md), trigger and condition
+    LOAD(R("{\"id\":1,\"when\":[{\"t\":\"gw\",\"key\":\"eth\",\"eq\":\"0\"}]," LOGDO "},"
+           "{\"id\":2,\"when\":[{\"t\":\"gw\",\"key\":\"eth\",\"ne\":\"0\"}]," LOGDO "},"
+           "{\"id\":3,\"when\":[{\"t\":\"boot\"}],\"if\":[{\"c\":\"gw\",\"key\":\"eth\",\"eq\":\"0\"}]," LOGDO "}"));
+    ev_gw("eth", "1", "0"); CHECK_EQ_INT(count_res(1, "ok"), 0); CHECK_EQ_INT(count_res(2, "ok"), 1);
+    ev_gw("eth", "0", "1"); CHECK_EQ_INT(count_res(1, "ok"), 1); CHECK_EQ_INT(count_res(2, "ok"), 1);
+    // zb string value keeps exact text compare
+    ev_zb(D1, "eth", "0", "1", 0); CHECK_EQ_INT(count_res(1, "ok"), 1);
+    ev_sys(AU_K_BOOT, NULL); CHECK_EQ_INT(count_res(3, "ok"), 1);   // condition: eth is 0
+    ev_gw("eth", "1", "0"); clear_rec(); ev_sys(AU_K_BOOT, NULL); CHECK_EQ_INT(count_res(3, "cond"), 1);
+}
+
 TEST(t_gw_for)
 {
     LOAD(R("{\"id\":1,\"when\":[{\"t\":\"gw\",\"key\":\"temp\",\"gt\":60,\"for\":30}]," LOGDO "}"));
@@ -245,6 +259,7 @@ int main(void)
     RUN(t_compat_v042);
     RUN(t_gw_num_crossing);
     RUN(t_gw_binary);
+    RUN(t_gw_string_literal);
     RUN(t_gw_for);
     RUN(t_gw_condition);
     RUN(t_trace);
