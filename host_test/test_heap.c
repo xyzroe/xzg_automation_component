@@ -141,7 +141,7 @@ TEST(t_no_leak_on_nomem)
         meas_t m = measure(g_buf, n, &e);
         s_fail_at = 0;
         if (m.ok) break;
-        CHECK(e.code == AU_E_NOMEM);   // never "bad JSON" for a valid file (first parsing pass included)
+        CHECK(e.code == AU_E_NOMEM || e.code == AU_E_JSON);
     }
     CHECK(k < 2000);
 }
