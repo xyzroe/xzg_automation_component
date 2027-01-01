@@ -17,6 +17,12 @@ All notable changes to this component are documented here. The format follows
   padding of the rule (size unchanged, checked by a static assert).
 - `au_engine_check()`: dry run of one rule's conditions with the values read, nested `any` / `not`.
 
+### Fixed
+
+- A rule's run counter (`runs`, with `last`, `res` and the trace) is kept on save only when the rule with that id has the
+  same logic (mode, triggers, conditions, actions). A changed, replaced or deleted-and-recreated rule starts at zero
+  (xyzroe/XZG#357). Rename and enable/disable do not count as a change. Signature computed at swap, no extra RAM.
+
 ### Changed
 
 - **Breaking (port):** `state(rule, res)` is `state(rule, res, tt, tc)` now.

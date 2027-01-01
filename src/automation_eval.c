@@ -507,12 +507,48 @@ static bool hit(const au_rule_t *r, au_node_t *n, const au_event_t *e)
 
 void au_engine_init(const au_port_t *p) { P = p; memset(s_av, 0, sizeof s_av); s_avn = 0; s_zbsn = 0; }
 
+/* Logic signature of a rule (FNV-1a): mode plus every block of when/if/do/else with the pool strings behind it. Not part of it:
+ * id, name, on (rename / enable toggle keep the counters), runtime fields (flag, rt). Computed on demand at swap, nothing stored. */
+static uint32_t sig_u(uint32_t h, uint32_t v) { for (int i = 0; i < 4; i++, v >>= 8) h = (h ^ (v & 0xFF)) * 16777619u; return h; }
+static uint32_t sig_s(uint32_t h, const au_set_t *s, uint16_t off)
+{
+    for (const char *p = s->pool + off;; p++) {
+        h = (h ^ (uint8_t)*p) * 16777619u;
+        if (!*p) return h;
+    }
+}
+static uint32_t sig_nodes(uint32_t h, const au_set_t *s, int first, int cnt)
+{
+    for (int i = first; i < first + cnt; i++) {
+        const au_node_t *n = &s->nd[i];
+        int kids = n->tag == C_ANY || n->tag == C_NOT;   // n = index of the children, not a value
+        float f = n->f;
+        uint32_t fb;
+        memcpy(&fb, &f, sizeof fb);
+        h = sig_u(h, (uint32_t)n->tag | (uint32_t)n->cmp << 8 | (uint32_t)n->dir << 16 | (uint32_t)n->b1 << 24);
+        h = sig_u(h, (uint32_t)n->b2 | (uint32_t)n->prop << 8 | (uint32_t)n->inst << 16 | (uint32_t)n->numlit << 24);
+        h = sig_u(sig_u(sig_u(h, kids ? 0 : (uint32_t)n->n), (uint32_t)n->n2), fb);
+        h = sig_u(sig_u(h, (uint32_t)n->dev), (uint32_t)(n->dev >> 32));
+        h = sig_s(sig_s(sig_s(h, s, n->s1), s, n->s2), s, n->s3);
+        if (kids) h = sig_nodes(h, s, n->n, n->b1);
+    }
+    return h;
+}
+static uint32_t rule_sig(const au_set_t *s, const au_rule_t *r)
+{
+    uint32_t h = sig_u(2166136261u, r->mode);
+    h = sig_nodes(h, s, r->t0, r->nt);
+    h = sig_nodes(h, s, r->c0, r->nc);
+    h = sig_nodes(h, s, r->a0, r->na);
+    return sig_nodes(h, s, r->e0, r->ne);
+}
+
 void au_engine_swap(au_set_t *s)
 {
     uint32_t t = now();
     for (int i = 0; s && S && i < s->nr; i++) {
         au_rule_t *o = rule_by_id(s->r[i].id);
-        if (o) {
+        if (o && rule_sig(S, o) == rule_sig(s, &s->r[i])) {   // same id AND same logic; otherwise it starts at zero (#357)
             s->r[i].runs = o->runs;
             s->r[i].last = o->last;
             memcpy(s->r[i].res, o->res, sizeof o->res);

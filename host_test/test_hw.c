@@ -177,12 +177,18 @@ TEST(t_trace)
     cJSON_Delete(a);
     advance(11000);     // tick trigger: index 0
     CHECK_EQ_INT(count_res(2, "ok"), 1); CHECK_EQ_INT(g_tt, 0);
-    // trace survives a reload of the same rule id
-    gw_put("temp2", "10.0"); ev_sys(AU_K_BOOT, NULL); CHECK_EQ_INT(g_tc, 1);
+    // trace survives a reload of the same rule (same id, same logic); a changed rule starts clean (#357)
+    LOAD(R("{\"id\":1,\"when\":[{\"t\":\"boot\"}]," LOGDO "}"));
+    ev_sys(AU_K_BOOT, NULL);
     LOAD(R("{\"id\":1,\"when\":[{\"t\":\"boot\"}]," LOGDO "}"));
     au_engine_status_json(out, sizeof out);
     a = cJSON_Parse(out); r1 = cJSON_GetArrayItem(a, 0);
-    CHECK_EQ_INT(jint(r1, "tt"), 0); CHECK_EQ_INT(jint(r1, "tc"), 1);
+    CHECK_EQ_INT(jint(r1, "tt"), 0);
+    cJSON_Delete(a);
+    LOAD(R("{\"id\":1,\"when\":[{\"t\":\"boot\"}],\"do\":[{\"a\":\"log\",\"text\":\"other\"}]}"));
+    au_engine_status_json(out, sizeof out);
+    a = cJSON_Parse(out); r1 = cJSON_GetArrayItem(a, 0);
+    CHECK(!cJSON_GetObjectItem(r1, "tt"));
     cJSON_Delete(a);
 }
 

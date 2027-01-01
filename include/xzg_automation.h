@@ -136,7 +136,7 @@ bool au_json_field(const char *json, size_t n, const char *key, char *out, size_
 
 void au_engine_init(const au_port_t *p);             // p must outlive the engine
 void au_engine_swap(au_set_t *s);                        // takes ownership, frees the old set, resets run state
-                                                            // (keeps runs/last of ids present in both sets)
+                                                            // (keeps runs/last/res/trace of ids present in both sets with unchanged logic; name/on do not count)
 void au_engine_event(const au_event_t *e);
 uint32_t au_engine_tick(uint32_t now_ms);                // call at least once per second; returns ms to next deadline
                                                             // (<= 1000)
