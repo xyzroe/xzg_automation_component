@@ -562,6 +562,10 @@ static const char *jws(const char *p, const char *e)
     return p;
 }
 
+// cJSON gives no reason for a NULL result: note a failed allocation through hooks so that nomem is not reported as bad JSON
+static int s_oom;
+static void *oom_malloc(size_t n) { void *r = malloc(n); if (!r) s_oom = 1; return r; }
+
 // parse one value at p; *out gets the item (or it is deleted when out is NULL); returns the end or NULL on bad JSON
 static const char *jval(const char *p, const char *e, cJSON **out)
 {
@@ -615,6 +619,11 @@ au_set_t *au_compile(const char *json, size_t n, const au_limits_t *l, uint32_t 
     c.mask &= ~AU_BLK_ZB;
 #endif
     if (n > l->file) { fail(&c, AU_E_LIMIT, NULL, "file too big"); return NULL; }
+    s_oom = 0;
+    {
+        cJSON_Hooks h = {oom_malloc, free};
+        cJSON_InitHooks(&h);
+    }
     if (n) {
         // pass 1: check the syntax of the whole file, find "v" and "rules", count the rules (one element live at a time)
         int hv = 0, v1 = 0, hr = 0, arr = 0;
@@ -683,8 +692,10 @@ au_set_t *au_compile(const char *json, size_t n, const au_limits_t *l, uint32_t 
     memcpy(s->pool, c.pool, (size_t)c.np);
     goto out;
 bad:
-    fail(&c, AU_E_JSON, NULL, "bad JSON");
+    if (s_oom) fail(&c, AU_E_NOMEM, NULL, "no memory");
+    else fail(&c, AU_E_JSON, NULL, "bad JSON");
 out:
+    cJSON_InitHooks(NULL);
     free(c.nd);
     free(c.pool);
     free(rs);
