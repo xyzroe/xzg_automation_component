@@ -305,6 +305,22 @@ TEST(t_wait)
     CHECK_EQ_INT(count_res(1, "ok"), 1);   // state after the run finished
 }
 
+// a rule inside a wait reports "run":1 and its trigger before any result exists
+TEST(t_status_while_waiting)
+{
+    LOAD(WAITRULE("restart"));
+    ev_sys(AU_K_BOOT, NULL);
+    char out[512]; au_engine_status_json(out, sizeof out);
+    CHECK(strstr(out, "\"res\":\"\"") != NULL);
+    CHECK(strstr(out, "\"run\":1") != NULL);
+    CHECK(strstr(out, "\"tt\":0") != NULL);
+    advance(11000);
+    au_engine_status_json(out, sizeof out);
+    CHECK(strstr(out, "\"res\":\"ok\"") != NULL);
+    CHECK(strstr(out, "\"run\":1") == NULL);
+    CHECK(strstr(out, "\"tt\":0") != NULL);
+}
+
 TEST(t_mode_single)
 {
     LOAD(WAITRULE("single"));
@@ -511,6 +527,7 @@ int main(void)
     RUN(t_actions_templates);
     RUN(t_null_port_member);
     RUN(t_wait);
+    RUN(t_status_while_waiting);
     RUN(t_mode_single);
     RUN(t_mode_restart);
     RUN(t_mode_queued);
